@@ -1,22 +1,38 @@
 name: Daily Pinterest feed
-# Adds the day's scheduled pins to feeds/*.xml so Pinterest RSS auto-publish picks them up.
+# 1) Makes the day's FRESH AI pins (new photos + new copy, composed in brand fonts) -> cp/*.jpg + _feeds/creatives.json
+# 2) Adds the day's scheduled + fresh pins to feeds/*.xml so Pinterest RSS auto-publish picks them up.
+# Step 1 only runs when the repo secret GEMINI_API_KEY (or OPENAI_API_KEY) exists; the feed update always runs.
 on:
   schedule:
     - cron: "15 10 * * *"   # 10:15 UTC daily (5:15 AM Eastern), before the 11:00 UTC first slot
   workflow_dispatch: {}
 permissions:
   contents: write
+concurrency:
+  group: daily-feed
+  cancel-in-progress: false
 jobs:
   feed:
     runs-on: ubuntu-latest
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Fresh AI pins
+        if: env.GEMINI_API_KEY != '' || env.OPENAI_API_KEY != ''
+        continue-on-error: true
+        run: |
+          pip install -q pillow
+          python _creatives/daily_creatives.py --site .
       - run: python _feeds/feed_update.py .
       - run: |
           git config user.name "Dream Life Cooking bot"
           git config user.email "noreply@dreamlifecooking.net"
-          git add feeds
-          git diff --cached --quiet || (git commit -m "Daily feed update" && git push)
+          git add feeds cp _feeds/creatives.json 2>/dev/null || git add feeds
+          git diff --cached --quiet && exit 0
+          git commit -m "Daily feed update"
+          for i in 1 2 3; do git pull --rebase -q origin main && git push && break; sleep 5; done

@@ -6,6 +6,9 @@ from pathlib import Path
 
 site = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent
 data = json.load(open(site / "_feeds" / "schedule.json", encoding="utf-8"))
+cp = site / "_feeds" / "creatives.json"  # fresh AI pins added daily by _creatives/daily_creatives.py
+if cp.exists():
+    data["items"] = sorted(data["items"] + json.load(open(cp, encoding="utf-8"))["items"], key=lambda x: x["date"])
 now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 e = html.escape
 (site / "feeds").mkdir(exist_ok=True)

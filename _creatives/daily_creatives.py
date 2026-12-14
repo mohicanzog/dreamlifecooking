@@ -1,0 +1,602 @@
+"""Daily FRESH AI pin creatives for @dreamlifecooking.
+
+Every day: pick recipes (optimizer book weights + trend/season keywords, nothing repeated within 60 days),
+write fresh Pinterest copy in the account's proven style (content/PIN_COPY_BRIEF.md), generate a NEW AI photo per
+design, compose 1000x1500 branded pins (Fraunces + DM Sans, brand colours), and add them to the RSS feeds.
+
+Runs in GitHub Actions (repo mohicanzog/dreamlifecooking, workflow "Daily Pinterest feed") with the PC off.
+Keys: repo secret GEMINI_API_KEY (preferred) or OPENAI_API_KEY. Locally: dreamlife-pinterest/.env.
+
+Modes
+  py tools/daily_creatives.py --catalog build/site        write <site>/_creatives/catalog.json (+script, fonts); run by build_site
+  python _creatives/daily_creatives.py --site .           the daily run (CI): writes cp/<date>-<n>.jpg, _feeds/creatives.json,
+                                                           cp/index.html (gallery), cp/runs.json (log)
+  py tools/daily_creatives.py --offline --out DIR [--n 3]  local preview with EXISTING photos + template copy (no API, no feed)
+Flags: --date YYYY-MM-DD, --force (run again on a day that already ran), --dry (no API calls; plan only)
+Guardrails: vegan-only prompts, no health claims, numbers only from the recipe's own data, no duplicate titles,
+monthly image cap, never touches prices/products.
+"""
+import base64, datetime as dt, html, json, os, random, re, shutil, subprocess, sys, tempfile, time, unicodedata
+import urllib.error, urllib.request
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent  # project root when run from tools/
+SITE = "dreamlifecooking.net"
+e = lambda s: html.escape(str(s or ""))
+
+FEED_BOARDS = {"desserts": "Vegan Dessert Delights", "breakfast": "Healthy Vegan Breakfast Recipes",
+               "dinners": "Cozy Vegan Dinners", "everyday": "Healthy Everyday Vegan Recipes"}
+# scroll-stopping but on-brand colours (book accents + warm extras); soft = matching light tint
+PALETTE = [("#C2412D", "#F6DDD3"), ("#B23A62", "#F6DCE5"), ("#1E6E74", "#D3E9EA"), ("#4E6B2A", "#E2EBD3"),
+           ("#D9822B", "#FBE6CC"), ("#8C5A2B", "#F0E2D2"), ("#2B2620", "#EDE3D3")]
+SEASON = {12: ["cozy", "soup", "stew", "chili", "hot chocolate", "gingerbread", "peppermint", "holiday", "cookie", "oat", "latte", "pie"],
+          1: ["meal prep", "high-protein", "protein", "soup", "lentil", "chickpea", "bean", "bowl", "oat", "one-pot", "curry"],
+          2: ["chocolate", "valentine", "heart", "brownie", "pasta", "curry", "cozy", "soup"],
+          3: ["spring", "bowl", "salad", "lemon", "green", "pasta", "protein"], 4: ["spring", "bowl", "salad", "lemon", "easter", "carrot"],
+          5: ["salad", "bowl", "taco", "lemon", "strawberry"], 6: ["salad", "smoothie", "grill", "taco", "berry"],
+          7: ["no-bake", "smoothie", "salad", "frozen", "berry"], 8: ["salad", "zucchini", "tomato", "no-bake", "peach"],
+          9: ["apple", "pumpkin", "soup", "meal prep", "chili"], 10: ["pumpkin", "apple", "soup", "stew", "chili", "cozy"],
+          11: ["pumpkin", "thanksgiving", "pie", "soup", "stew", "casserole", "cozy"]}
+BANNED = re.compile(r"weight[- ]?loss|lose weight|detox|cleanse|burn(s|ing)? fat|fat[- ]burn|immun|cure|heal|anti-?inflam|skinny|guilt[- ]free|slim|flat belly|christmas", re.I)
+NONVEGAN = re.compile(r"\b(chicken|beef|pork|bacon|fish|salmon|tuna|shrimp|egg|eggs|honey|butter(?!nut| beans| bean)|cheddar|parmesan|feta|yogurt|cream cheese)\b", re.I)
+DESIGNS = {
+    "band": "45-degree close-up of the dish filling most of the frame, rich saturated colours, glossy texture, gentle steam if warm, "
+            "on a warm linen or wooden table with one or two fresh garnish ingredients nearby.",
+    "overlay": "overhead flat lay: the dish in the lower two thirds of the frame on a bold solid-colour backdrop in {colour_name}, "
+               "fresh raw ingredients scattered around it, bright high-key light, vivid and playful. Keep the top third calm and plain (text will go there).",
+    "poster": "straight-on eye-level view of the dish in a simple ceramic bowl or plate, clean seamless background in a soft {colour_name} tone, "
+              "bright natural light, crisp detail, minimal props, modern cookbook look.",
+}
+COLOUR_NAMES = {"#C2412D": "terracotta red", "#B23A62": "raspberry pink", "#1E6E74": "deep teal", "#4E6B2A": "olive green",
+                "#D9822B": "warm saffron orange", "#8C5A2B": "caramel brown", "#2B2620": "charcoal"}
+PHOTO_STYLE = (" Photorealistic editorial food photography, appetising, premium cookbook quality. The food is 100% vegan "
+               "(no meat, fish, dairy, eggs or honey; any cheese or cream is plant-based). Absolutely no text, letters, numbers, "
+               "watermark, logo, hands or people. Vertical 2:3.")
+
+
+# ---------------------------------------------------------------- helpers
+def norm(t):
+    t = unicodedata.normalize("NFKD", t or "").encode("ascii", "ignore").decode().lower()
+    return " ".join(re.findall(r"[a-z0-9]+", t))
+
+
+def similar(a, b):
+    wa, wb = set(a.split()), set(b.split())
+    return bool(wa and wb) and len(wa & wb) / len(wa | wb) >= 0.8
+
+
+def emoji_count(s):
+    return sum(1 for ch in s if unicodedata.category(ch) == "So" or 0x1F300 <= ord(ch) <= 0x1FAFF)
+
+
+def load_env():
+    vals = {}
+    p = ROOT / ".env"
+    if p.exists():
+        for line in p.read_text(encoding="utf-8").splitlines():
+            if "=" in line and not line.strip().startswith("#"):
+                k, v = line.split("=", 1)
+                vals[k.strip()] = v.strip().strip('"')
+    vals.update({k: v for k, v in os.environ.items() if k.startswith(("GEMINI_", "OPENAI_")) and v})
+    return vals
+
+
+def post(url, body, headers, timeout=240):
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json", **headers})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.load(r)
+
+
+# ---------------------------------------------------------------- catalog (built locally at every site build)
+def feed_for(title, category):
+    t = (title + " " + (category or "")).lower()
+    c = (category or "").lower()
+    if c in ("dessert", "desserts") or re.search(r"cake|cookie|brownie|pie\b|crumble|pudding|mousse|cheesecake|fudge|truffle|sorbet|ice cream|bark|latte|cocoa|hot chocolate", t):
+        return "desserts"
+    if c == "breakfast" or re.search(r"\boat|chia|pancake|muffin|smoothie|parfait|granola|toast|breakfast|waffle", t):
+        return "breakfast"
+    if re.search(r"dinner|lunch|soup|stew|curr|pasta|chili|lasagna|bowl|skillet|noodle|risotto|casserole|bake|pie", t):
+        return "dinners"
+    return "everyday"
+
+
+def build_catalog(site):
+    sys.path.insert(0, str(HERE))
+    from books import BOOKS
+    out = Path(site) / "_creatives"
+    out.mkdir(parents=True, exist_ok=True)
+    recipes = []
+    for slug, meta in BOOKS.items():
+        n = 0
+        rs = []
+        for f in meta["files"]:
+            p = ROOT / "content" / "books" / f
+            if p.exists():
+                rs += json.load(open(p, encoding="utf-8"))["recipes"]
+        for r in rs:
+            ings = []
+            for g in r.get("ingredients") or []:
+                ings += g["items"] if isinstance(g, dict) else [g]
+            cat = r.get("category") or ""
+            feed = "desserts" if slug == "sweet-treats" else ("breakfast" if cat == "Breakfast" else feed_for(r["title"], cat))
+            photo = ROOT / "build" / "site" / "img" / slug / f"{r['slug']}.jpg"
+            recipes.append({"id": f"book:{slug}:{r['slug']}", "kind": "book", "book": slug, "book_title": meta["title"],
+                            "n_recipes": len(rs), "title": r["title"], "sub": r.get("subtitle", ""), "category": cat,
+                            "minutes": r.get("total_min"), "protein_g": r.get("protein_g_per_serving"), "serves": r.get("serves"),
+                            "keyword": r.get("pinterest_keyword") or "", "ingredients": [i[:70] for i in ings[:10]],
+                            "accent": meta["accent"], "soft": meta["accent_soft"], "feed": feed,
+                            "link": f"https://{SITE}/{slug}/?utm_source=pinterest&utm_medium=social&utm_campaign={slug}&utm_content={r['slug']}-fresh",
+                            "photo_local": str(photo) if photo.exists() else None})
+    blog = json.load(open(ROOT / "content" / "old_blog.json", encoding="utf-8"))
+    nv_p = ROOT / "content" / "nonvegan_old.json"
+    nonvegan = set(json.load(open(nv_p))) if nv_p.exists() else set()
+    for i, r in enumerate(blog):
+        if i in nonvegan:
+            continue
+        title = re.sub(r"^[^\w]+", "", r["title"]).strip()
+        mins = re.findall(r"\d+", str(r.get("total") or ""))
+        photo = next(iter(sorted((ROOT / "content" / "old_blog_img").glob(f"{i}.*"))), None)
+        recipes.append({"id": f"blog:{i}", "kind": "blog", "title": title, "sub": "", "category": r.get("category") or "",
+                        "minutes": mins[0] if mins and "H" not in str(r.get("total")) else None, "protein_g": None, "serves": None,
+                        "keyword": ", ".join(r.get("keywords") or [])[:80] if isinstance(r.get("keywords"), list) else str(r.get("keywords") or "")[:80],
+                        "ingredients": [str(x)[:70] for x in (r.get("ingredients") or [])[:10]],
+                        "feed": feed_for(title, r.get("category")), "accent": None, "soft": None,
+                        "link": f"https://{SITE}{r['path']}?utm_source=pinterest&utm_medium=social&utm_campaign=fresh-pins",
+                        "photo_local": str(photo) if photo else None})
+    # every title that already exists as a pin or post (no duplicates allowed)
+    titles = set()
+
+    def walk(x):
+        if isinstance(x, dict):
+            for k, v in x.items():
+                if k == "title" and isinstance(v, str):
+                    titles.add(norm(v))
+                else:
+                    walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+    for p in list((ROOT / "content").glob("pin_copy_*.json")) + [ROOT / "site_src" / "_feeds" / "schedule.json", ROOT / "build" / "pins" / "queue.json"]:
+        if p.exists():
+            walk(json.load(open(p, encoding="utf-8")))
+    for r in recipes:
+        titles.add(norm(r["title"]))
+    for r in blog:
+        titles.add(norm(r["title"]))
+    st_p = ROOT / "content" / "optimizer_state.json"
+    st = json.load(open(st_p, encoding="utf-8")) if st_p.exists() else {}
+    knobs = {"creatives_per_day": st.get("creatives_per_day", 3), "creatives_variants": st.get("creatives_variants", 2),
+             "creatives_cookbook_share": st.get("creatives_cookbook_share", 0.67), "creatives_monthly_cap": st.get("creatives_monthly_cap", 300),
+             "book_weights": st.get("book_weights"), "trend_keywords": st.get("trend_keywords") or []}
+    brief = (ROOT / "content" / "PIN_COPY_BRIEF.md").read_text(encoding="utf-8")
+    cat = {"built": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "knobs": knobs, "brief": brief,
+           "titles": sorted(t for t in titles if t),
+           "recipes": [{k: v for k, v in r.items() if k != "photo_local"} for r in recipes]}  # local paths never go public
+    json.dump(cat, open(out / "catalog.json", "w", encoding="utf-8"), ensure_ascii=False)
+    shutil.copy(__file__, out / "daily_creatives.py")
+    (out / "fonts").mkdir(exist_ok=True)
+    for f in ("Fraunces.ttf", "Fraunces-Italic.ttf", "DMSans.ttf", "OFL-Fraunces.txt"):
+        if (ROOT / "assets" / "fonts" / f).exists():
+            shutil.copy(ROOT / "assets" / "fonts" / f, out / "fonts" / f)
+    print(f"catalog: {len(cat['recipes'])} recipes, {len(cat['titles'])} existing titles -> {out / 'catalog.json'}")
+    return recipes
+
+
+# ---------------------------------------------------------------- selection
+def pick(cat, log_items, day, n_total):
+    k = cat["knobs"]
+    rng = random.Random(day.isoformat())
+    cutoff = (day - dt.timedelta(days=60)).isoformat()
+    recent = {x["recipe_id"] for x in log_items if x["date"][:10] >= cutoff}
+    count = {}
+    for x in log_items:
+        count[x["recipe_id"]] = count.get(x["recipe_id"], 0) + 1
+    boost_words = [w.lower() for w in (k.get("trend_keywords") or [])]
+    season = SEASON.get(day.month, [])
+
+    def weight(r):
+        t = (r["title"] + " " + r.get("keyword", "") + " " + r.get("category", "")).lower()
+        w = 1.0
+        if any(b in t for b in boost_words):
+            w *= 3
+        if any(s in t for s in season):
+            w *= 2
+        return w / (1 + count.get(r["id"], 0))
+
+    pool = [r for r in cat["recipes"] if r["id"] not in recent and not NONVEGAN.search(r["title"])]
+    books = sorted({r["book"] for r in pool if r["kind"] == "book"})
+    bw = k.get("book_weights") or {}
+    n_book = round(n_total * k.get("creatives_cookbook_share", 0.67))
+    chosen = []
+    for _ in range(n_book):
+        if not books:
+            break
+        b = rng.choices(books, weights=[max(float(bw.get(x, 1)), 0.05) for x in books])[0]
+        if len(books) > 1:
+            books.remove(b)  # different book for each cookbook pin of the day
+        cands = [r for r in pool if r.get("book") == b and r not in chosen]
+        if cands:
+            chosen.append(rng.choices(cands, weights=[weight(r) for r in cands])[0])
+    blog = [r for r in pool if r["kind"] == "blog"]
+    while len(chosen) < n_total and blog:
+        r = rng.choices(blog, weights=[weight(r) for r in blog])[0]
+        blog.remove(r)
+        chosen.append(r)
+    return chosen
+
+
+# ---------------------------------------------------------------- copy (LLM, validated) + template fallback
+def facts(r):
+    f = {}
+    if r.get("minutes"): f["total_minutes"] = str(r["minutes"])
+    if r.get("protein_g") and str(r["protein_g"]).isdigit() and int(r["protein_g"]) >= 15: f["protein_g_per_serving"] = str(r["protein_g"])
+    if r.get("serves"): f["serves"] = str(r["serves"])
+    if r["kind"] == "book": f["recipes_in_book"] = str(r["n_recipes"])
+    return f
+
+
+def season_hint(day):
+    m = day.month
+    return {12: "mid-December into January: cozy winter, holiday hosting, New Year/January reset, meal prep",
+            1: "January: New Year reset, Veganuary, meal prep, high-protein, cozy winter",
+            2: "February: Valentine's, cozy late winter"}.get(m, f"month {m}: use seasonal angles that fit the dish")
+
+
+def copy_prompt(r, n, day, brief):
+    cta = (f"cookbook pin: end with a natural variant of 'Find this recipe and {int(r['n_recipes']) - 1} more in {r['book_title']}.'"
+           if r["kind"] == "book" else "recipe-page pin: end with a natural variant of 'Get the full recipe on Dream Life Cooking.'")
+    return f"""You write Pinterest pin copy for @dreamlifecooking. Follow this brief exactly:
+---
+{brief}
+---
+Season right now: {season_hint(day)}.
+Recipe: {r['title']}
+About: {r.get('sub') or ''}
+Category: {r.get('category') or ''}  Search keyword: {r.get('keyword') or ''}
+Key ingredients: {'; '.join(r.get('ingredients') or [])}
+Facts you may use (the ONLY numbers allowed anywhere): {json.dumps(facts(r))}
+Link type: {cta}
+The recipe is 100% vegan. Never mention Christmas.
+Write {n} DIFFERENT variants, each with a different angle (e.g. cozy/comfort, quick/weeknight, meal-prep/high-protein, holiday hosting) and a different title pattern.
+Each variant also needs on-image text for the pin graphic:
+- overlay_title: the searchable dish name, short and punchy, max 34 characters, no emoji
+- overlay_hook: a 2-4 word benefit line, max 26 characters, no emoji (e.g. "One-Pot · Weeknight Easy")
+- alt: alt text describing the dish photo, max 200 characters
+Return JSON only: {{"variants":[{{"title":"...","description":"...","overlay_title":"...","overlay_hook":"...","alt":"..."}}]}}"""
+
+
+def llm(prompt, keys):
+    if keys.get("GEMINI_API_KEY"):
+        model = keys.get("GEMINI_TEXT_MODEL", "gemini-2.5-flash")
+        j = post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                 {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"responseMimeType": "application/json", "temperature": 1.0}},
+                 {"x-goog-api-key": keys["GEMINI_API_KEY"]}, 120)
+        return json.loads(j["candidates"][0]["content"]["parts"][0]["text"])
+    model = keys.get("OPENAI_TEXT_MODEL", "gpt-4.1-mini")
+    j = post("https://api.openai.com/v1/chat/completions",
+             {"model": model, "response_format": {"type": "json_object"}, "messages": [{"role": "user", "content": prompt}]},
+             {"Authorization": f"Bearer {keys['OPENAI_API_KEY']}"}, 120)
+    return json.loads(j["choices"][0]["message"]["content"])
+
+
+def check(v, r, taken):
+    """Return list of problems with a copy variant (empty = OK)."""
+    p = []
+    t, d = v.get("title", "").strip(), v.get("description", "").strip()
+    ot, oh = v.get("overlay_title", "").strip(), v.get("overlay_hook", "").strip()
+    if not (10 <= len(t) <= 100): p.append("title length")
+    if emoji_count(t) > 1 or (emoji_count(t) == 1 and emoji_count(t[-3:]) == 0): p.append("emoji")
+    if not (150 <= len(d) <= 500): p.append("description length")
+    if not ot or len(ot) > 40 or emoji_count(ot) or len(oh) > 30 or emoji_count(oh): p.append("overlay text")
+    if re.search(r"\b[A-Z]{4,}\b", t + " " + ot + " " + oh): p.append("all caps")
+    allowed = set(facts(r).values())
+    for s in (t, d, ot, oh):
+        if BANNED.search(s): p.append("banned claim")
+        if NONVEGAN.search(re.sub(r"(vegan|plant-based|dairy-free|egg-free|no) \w+( \w+)?", "", s, flags=re.I)): p.append("non-vegan word")
+        for num in re.findall(r"\d+", re.sub(r"#\w+", "", s)):
+            if num not in allowed: p.append(f"number {num} not in facts")
+    nt = norm(t)
+    if nt in taken or any(similar(nt, x) for x in taken): p.append("duplicate title")
+    return p
+
+
+def template_copy(r, n, day):
+    """Deterministic fallback (no LLM). Uses only real data."""
+    dish = re.split(r"\s[(|–-]\s?|\s\(|:", r["title"])[0].strip()
+    mins = r.get("minutes") if str(r.get("minutes") or "").isdigit() and int(r["minutes"]) <= 60 and not re.search(r"\d", dish) else None
+    season = "Winter" if day.month in (12, 1, 2) else ("Spring" if day.month in (3, 4, 5) else ("Summer" if day.month in (6, 7, 8) else "Fall"))
+    meal = {"desserts": "Dessert", "breakfast": "Breakfast", "dinners": "Dinner"}.get(r["feed"], "Meal")
+    ings = ", ".join(i.split(",")[0] for i in (r.get("ingredients") or [])[:3]).lower()
+    cta = f"Find this recipe and {int(r['n_recipes']) - 1} more in {r['book_title']}." if r["kind"] == "book" else "Get the full recipe on Dream Life Cooking."
+    tag = "#" + re.sub(r"[^A-Za-z0-9]", "", dish.title())
+    opts = [
+        (f"{dish} – Cozy {season} {meal} 🌱", "Cozy " + meal),
+        (f"{dish} ({mins}-Minute Plant-Based {meal})" if mins else f"{dish} (Easy Plant-Based {meal})", f"{mins} Minutes" if mins else "Easy & Plant-Based"),
+        (f"Easy {dish} | Dairy-Free {meal} Idea", "Dairy-Free · Easy"),
+    ]
+    out = []
+    for i in range(n):
+        t, hook = opts[i % len(opts)]
+        out.append({"title": t[:100], "overlay_title": dish[:40], "overlay_hook": hook[:30],
+                    "description": f"{r.get('sub') or dish + ' made with ' + ings + '.'} Simple, cozy and 100% plant-based. {cta} {tag} #VeganRecipes #PlantBased",
+                    "alt": f"{dish}, vegan, styled food photo"[:200]})
+    return out
+
+
+def make_copy(r, n, day, cat, keys, taken):
+    if keys.get("GEMINI_API_KEY") or keys.get("OPENAI_API_KEY"):
+        good, notes = [], []
+        for attempt in range(3):
+            try:
+                vs = llm(copy_prompt(r, n + 1, day, cat["brief"]), keys).get("variants", [])
+            except Exception as ex:
+                notes.append(f"llm error {str(ex)[:120]}")
+                time.sleep(4)
+                continue
+            for v in vs:
+                probs = check(v, r, taken | {norm(g["title"]) for g in good})
+                if probs:
+                    notes.append(f"rejected '{v.get('title', '')[:50]}': {', '.join(sorted(set(probs)))}")
+                else:
+                    good.append(v)
+                if len(good) >= n:
+                    return good[:n], "llm", notes
+        if good:
+            return good, "llm", notes
+    vs = [v for v in template_copy(r, n, day) if not check(v, r, taken)]
+    return vs, "template", []
+
+
+# ---------------------------------------------------------------- photos
+def gen_photo(r, design, colour, keys):
+    dish = r["title"]
+    ings = ", ".join(i.split(",")[0] for i in (r.get("ingredients") or [])[:8])
+    prompt = (f"{dish}. {r.get('sub') or ''} Made with: {ings}. " +
+              DESIGNS[design].format(colour_name=COLOUR_NAMES.get(colour, "warm terracotta")) + PHOTO_STYLE)
+    errs = []
+    if keys.get("GEMINI_API_KEY"):
+        models = [keys["GEMINI_IMAGE_MODEL"]] if keys.get("GEMINI_IMAGE_MODEL") else ["gemini-3.1-flash-image", "gemini-3.1-flash-image-preview", "gemini-2.5-flash-image"]
+        for m in models:
+            for attempt in range(2):
+                try:
+                    j = post(f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent",
+                             {"contents": [{"parts": [{"text": prompt}]}],
+                              "generationConfig": {"responseModalities": ["IMAGE"], "imageConfig": {"aspectRatio": "2:3"}}},
+                             {"x-goog-api-key": keys["GEMINI_API_KEY"]})
+                    for c in j.get("candidates", []):
+                        for part in c.get("content", {}).get("parts", []):
+                            d = part.get("inlineData") or part.get("inline_data")
+                            if d:
+                                return base64.b64decode(d["data"]), m
+                    errs.append(f"{m}: no image")
+                except urllib.error.HTTPError as ex:
+                    errs.append(f"{m}: HTTP {ex.code}")
+                    if ex.code in (400, 403, 404):
+                        break
+                    time.sleep(6)
+                except Exception as ex:
+                    errs.append(f"{m}: {str(ex)[:80]}")
+                    time.sleep(6)
+    if keys.get("OPENAI_API_KEY"):
+        m = keys.get("OPENAI_IMAGE_MODEL", "gpt-image-1")
+        try:
+            j = post("https://api.openai.com/v1/images/generations",
+                     {"model": m, "prompt": prompt, "size": "1024x1536", "quality": keys.get("OPENAI_IMAGE_QUALITY", "medium"), "n": 1},
+                     {"Authorization": f"Bearer {keys['OPENAI_API_KEY']}"})
+            return base64.b64decode(j["data"][0]["b64_json"]), m
+        except Exception as ex:
+            errs.append(f"{m}: {str(ex)[:80]}")
+    raise RuntimeError("; ".join(errs) or "no image key")
+
+
+# ---------------------------------------------------------------- compose (Chrome headless, brand fonts)
+def fonts_dir():
+    for d in (HERE / "fonts", ROOT / "assets" / "fonts"):
+        if (d / "Fraunces.ttf").exists():
+            return d
+    raise SystemExit("brand fonts not found")
+
+
+def chrome():
+    for c in (os.environ.get("CHROME"), r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+              shutil.which("google-chrome"), shutil.which("google-chrome-stable"), shutil.which("chromium"), shutil.which("chromium-browser")):
+        if c and Path(c).exists():
+            return c
+    raise SystemExit("Chrome not found")
+
+
+def fit(text, sizes):
+    n = len(text)
+    for limit, px in sizes:
+        if n <= limit:
+            return px
+    return sizes[-1][1]
+
+
+def pin_html(design, photo_uri, v, r, acc, soft):
+    fd = fonts_dir().as_uri()
+    ot, oh = e(v["overlay_title"]), e(v["overlay_hook"])
+    mins = r.get("minutes")
+    base = (f"@font-face{{font-family:F;src:url('{fd}/Fraunces.ttf');font-weight:100 900}}"
+            f"@font-face{{font-family:F;src:url('{fd}/Fraunces-Italic.ttf');font-weight:100 900;font-style:italic}}"
+            f"@font-face{{font-family:D;src:url('{fd}/DMSans.ttf');font-weight:100 1000}}"
+            "*{margin:0;padding:0;box-sizing:border-box}body{width:1000px;height:1500px;overflow:hidden;font-family:D;color:#2B2620;background:#FBF7F1;position:relative}"
+            "h1{font-family:F;font-weight:650;letter-spacing:-.025em;font-variation-settings:'SOFT' 100,'opsz' 144}"
+            ".url{position:absolute;bottom:24px;left:0;right:0;text-align:center;font:700 21px D;letter-spacing:.22em;text-transform:uppercase}")
+    sticker = (f"<div class='st'><b>{e(mins)}</b><span>minutes</span></div>" if mins and str(mins).isdigit() and int(mins) <= 60 else "")
+    if design == "band":
+        ts = fit(v["overlay_title"], [(14, 118), (20, 104), (26, 92), (32, 80), (40, 70)])
+        css = (f".ph{{position:absolute;left:0;right:0;top:0;height:1010px;background:url('{photo_uri}') center/cover}}"
+               f".band{{position:absolute;left:0;right:0;bottom:0;height:490px;background:{acc};color:#fff;padding:70px 64px 80px;text-align:center;display:flex;flex-direction:column;justify-content:center;align-items:center}}"
+               f".hook{{display:inline-block;background:#FBF7F1;color:{acc};font:800 25px D;letter-spacing:.16em;text-transform:uppercase;padding:14px 28px;border-radius:99px;margin-top:-118px;margin-bottom:34px;box-shadow:0 10px 30px -10px rgba(0,0,0,.35)}}"
+               f"h1{{font-size:{ts}px;line-height:.98;color:#fff}}.url{{color:rgba(255,255,255,.78)}}"
+               f".st{{position:absolute;top:46px;right:46px;width:150px;height:150px;border-radius:50%;background:#FBF7F1;color:{acc};display:flex;flex-direction:column;align-items:center;justify-content:center;transform:rotate(8deg);box-shadow:0 12px 30px -10px rgba(0,0,0,.4)}}"
+               ".st b{font:700 58px/1 F}.st span{font:800 17px D;letter-spacing:.14em;text-transform:uppercase}")
+        body = f"<div class='ph'></div>{sticker}<div class='band'><div class='hook'>{oh}</div><h1>{ot}</h1></div><div class='url'>{SITE}</div>"
+    elif design == "overlay":
+        ts = fit(v["overlay_title"], [(14, 128), (20, 112), (26, 98), (32, 86), (40, 74)])
+        css = (f".ph{{position:absolute;inset:0;background:url('{photo_uri}') center/cover}}"
+               ".sh{position:absolute;left:0;right:0;top:0;height:720px;background:linear-gradient(rgba(20,16,12,.72),rgba(20,16,12,.35) 60%,rgba(20,16,12,0))}"
+               ".top{position:absolute;left:64px;right:64px;top:84px;text-align:center;color:#fff}"
+               f".hook{{display:inline-block;background:{acc};color:#fff;font:800 25px D;letter-spacing:.16em;text-transform:uppercase;padding:13px 26px;border-radius:8px;margin-bottom:28px}}"
+               f"h1{{font-size:{ts}px;line-height:.97;text-shadow:0 4px 30px rgba(0,0,0,.35)}}"
+               f".cta{{position:absolute;left:50%;bottom:74px;transform:translateX(-50%);background:#FBF7F1;color:{acc};font:800 30px D;padding:24px 46px;border-radius:99px;white-space:nowrap;box-shadow:0 16px 40px -12px rgba(0,0,0,.5)}}"
+               ".url{color:rgba(255,255,255,.9);bottom:28px;text-shadow:0 2px 10px rgba(0,0,0,.6)}")
+        cta = "Get the recipe in the book →" if r["kind"] == "book" else "Get the full recipe →"
+        body = f"<div class='ph'></div><div class='sh'></div><div class='top'><div class='hook'>{oh}</div><h1>{ot}</h1></div><div class='cta'>{cta}</div><div class='url'>{SITE}</div>"
+    else:  # poster
+        ts = fit(v["overlay_title"], [(14, 124), (20, 110), (26, 98), (32, 88), (40, 78)])
+        css = (f"body{{background:{soft}}}.top{{position:absolute;left:60px;right:60px;top:0;height:400px;padding-top:10px;text-align:center;display:flex;flex-direction:column;justify-content:center}}"
+               f".hook{{font:800 25px D;letter-spacing:.2em;text-transform:uppercase;color:{acc};margin-bottom:20px}}"
+               f"h1{{font-size:{ts}px;line-height:.98;color:{acc}}}"
+               f".ph{{position:absolute;left:70px;right:70px;bottom:90px;height:1010px;border-radius:34px;background:url('{photo_uri}') center/cover;box-shadow:0 40px 80px -30px rgba(0,0,0,.45)}}"
+               f".st{{position:absolute;left:34px;bottom:960px;width:160px;height:160px;border-radius:50%;background:{acc};color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;transform:rotate(-9deg);box-shadow:0 12px 30px -10px rgba(0,0,0,.4);z-index:2}}"
+               ".st b{font:700 62px/1 F}.st span{font:800 17px D;letter-spacing:.14em;text-transform:uppercase}"
+               f".url{{color:{acc};opacity:.8}}")
+        body = f"<div class='top'><div class='hook'>{oh}</div><h1>{ot}</h1></div><div class='ph'></div>{sticker}<div class='url'>{SITE}</div>"
+    return f"<!doctype html><html><head><meta charset='utf-8'><style>{base}{css}</style></head><body>{body}</body></html>"
+
+
+def shot(doc, out_jpg, tmp):
+    from PIL import Image
+    hp = Path(tmp) / (out_jpg.stem + ".html")
+    hp.write_text(doc, encoding="utf-8")
+    png = Path(tmp) / (out_jpg.stem + ".png")
+    subprocess.run([chrome(), "--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars", "--allow-file-access-from-files",
+                    "--force-device-scale-factor=1", "--window-size=1000,1500", "--virtual-time-budget=8000",
+                    f"--screenshot={png}", hp.as_uri()], check=True, capture_output=True, timeout=120)
+    Image.open(png).convert("RGB").crop((0, 0, 1000, 1500)).save(out_jpg, "JPEG", quality=86, optimize=True, progressive=True)
+
+
+def prep_photo(data_or_path, dst, min_side=500):
+    from PIL import Image, ImageOps
+    import io
+    im = Image.open(io.BytesIO(data_or_path) if isinstance(data_or_path, bytes) else data_or_path)
+    im = ImageOps.exif_transpose(im).convert("RGB")
+    if im.width < min_side or im.height < min_side:
+        raise RuntimeError(f"photo too small {im.size}")
+    im.thumbnail((1400, 2100))
+    im.save(dst, "JPEG", quality=92)
+    return Path(dst).as_uri()
+
+
+# ---------------------------------------------------------------- gallery + run
+def gallery(site, items):
+    cut = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=30)).strftime("%Y-%m-%d")
+    rows = [x for x in items if x["date"][:10] >= cut][::-1]
+    by = {}
+    for x in rows:
+        by.setdefault(x["date"][:10], []).append(x)
+    body = ""
+    for d, xs in by.items():
+        cards = "".join(f"<div class='c'><a href='{e(x['image'])}'><img src='{e(x['image'])}' loading='lazy'></a><div><small>{e(x['board'])} · {e(x['design'])} · {e(x.get('copy_source'))}</small>"
+                        f"<b>{e(x['title'])}</b><p>{e(x['description'])}</p><a href='{e(x['link'])}'>{e(x['link'][:60])}…</a></div></div>" for x in xs)
+        body += f"<h2>{d} <span>{len(xs)} fresh pins</span></h2><div class='g'>{cards}</div>"
+    doc = ("<!doctype html><html><head><meta charset='utf-8'><meta name='robots' content='noindex,nofollow'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+           "<title>Fresh AI pins</title><style>body{font:15px/1.5 system-ui;background:#FBF7F1;color:#2B2620;max-width:1200px;margin:0 auto;padding:24px}h1{font-family:Georgia}"
+           "h2{margin-top:32px;border-bottom:1px solid #e6ddd0}h2 span{font-size:13px;color:#6E655B;font-weight:400}.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:16px}"
+           ".c{display:flex;gap:12px;background:#fff;border:1px solid #e6ddd0;border-radius:10px;padding:10px}.c img{width:140px;height:210px;object-fit:cover;border-radius:6px}"
+           ".c b{display:block;margin:4px 0}.c p{font-size:12.5px;color:#6E655B;margin:0 0 4px}.c small{color:#B5653F;font-size:11px}.c a{font-size:11px;color:#56603F;word-break:break-all}</style></head>"
+           f"<body><h1>Fresh AI pins (last 30 days)</h1><p>{len(rows)} pins, made daily by the GitHub Action and posted through the RSS feeds. "
+           f"<a href='/pins-calendar/'>Full pin calendar</a></p>{body or '<p>No fresh pins yet.</p>'}</body></html>")
+    (site / "cp" / "index.html").write_text(doc, encoding="utf-8")
+
+
+def run(site, day, force=False, dry=False):
+    keys = load_env()
+    cat = json.load(open(site / "_creatives" / "catalog.json", encoding="utf-8"))
+    log_p = site / "_feeds" / "creatives.json"
+    log = json.load(open(log_p, encoding="utf-8")) if log_p.exists() else {"items": []}
+    items = log["items"]
+    (site / "cp").mkdir(exist_ok=True)
+    runs_p = site / "cp" / "runs.json"
+    runs = json.load(open(runs_p, encoding="utf-8")) if runs_p.exists() else []
+    k = cat["knobs"]
+    month = day.strftime("%Y-%m")
+    dkey = lambda x: x.get("day") or x["date"][:10]
+    if not force and any(dkey(x) == day.isoformat() for x in items):
+        print("already ran today; use --force to add more"); return
+    used_month = sum(1 for x in items if x["date"][:7] == month)
+    budget = int(k.get("creatives_monthly_cap", 300)) - used_month
+    n_rec, n_var = int(k.get("creatives_per_day", 3)), max(1, min(3, int(k.get("creatives_variants", 2))))
+    if budget < n_var:
+        print(f"monthly cap reached ({used_month} images in {month})"); return
+    n_rec = min(n_rec, budget // n_var)
+    if not (keys.get("GEMINI_API_KEY") or keys.get("OPENAI_API_KEY")) and not dry:
+        print("No GEMINI_API_KEY / OPENAI_API_KEY: nothing generated"); return
+    taken = set(cat["titles"]) | {norm(x["title"]) for x in items}
+    chosen = pick(cat, items, day, n_rec)
+    start_n = 1 + sum(1 for x in items if dkey(x) == day.isoformat())
+    now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+    summary = {"date": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "made": 0, "failed": [], "models": [], "copy": [], "notes": []}
+    designs = list(DESIGNS)
+    rng = random.Random(day.toordinal())
+    with tempfile.TemporaryDirectory() as tmp:
+        for ri, r in enumerate(chosen):
+            if dry:
+                print("would make", n_var, "pins for", r["id"], r["title"]); continue
+            vs, src, notes = make_copy(r, n_var, day, cat, keys, taken)
+            summary["notes"] += [f"{r['id']}: {n}" for n in notes[:6]]
+            ds = rng.sample(designs, k=min(n_var, len(designs)))
+            for vi, (v, design) in enumerate(zip(vs, ds)):
+                acc, soft = (r["accent"], r["soft"]) if (r.get("accent") and vi == 0) else PALETTE[(day.toordinal() + ri * 3 + vi) % len(PALETTE)]
+                num = start_n + summary["made"]
+                name = f"{day.isoformat()}-{num}"
+                try:
+                    data, model = gen_photo(r, design, acc, keys)
+                    uri = prep_photo(data, Path(tmp) / f"{name}-photo.jpg")
+                    shot(pin_html(design, uri, v, r, acc, soft), site / "cp" / f"{name}.jpg", tmp)
+                except Exception as ex:
+                    summary["failed"].append(f"{r['id']} {design}: {str(ex)[:160]}")
+                    continue
+                taken.add(norm(v["title"]))
+                items.append({"i": f"cp-{name}", "feed": r["feed"], "board": FEED_BOARDS[r["feed"]], "title": v["title"].strip(),
+                              "description": v["description"].strip(), "alt": v.get("alt", "")[:200],
+                              "link": r["link"].replace("-fresh", f"-fresh-{design}") if r["kind"] == "book" else r["link"] + f"&utm_content=fresh-{design}-{name}",
+                              "image": f"https://{SITE}/cp/{name}.jpg", "date": summary["date"], "day": day.isoformat(), "recipe_id": r["id"],
+                              "design": design, "model": model, "copy_source": src})
+                summary["made"] += 1
+                summary["models"].append(model)
+                summary["copy"].append(src)
+                json.dump(log, open(log_p, "w", encoding="utf-8"), ensure_ascii=False, indent=1)  # save as we go
+    summary["models"] = sorted(set(summary["models"]))
+    summary["copy"] = sorted(set(summary["copy"]))
+    if not dry:
+        runs.append(summary)
+        json.dump(runs[-120:], open(runs_p, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        json.dump(log, open(log_p, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        gallery(site, items)
+    print(json.dumps(summary, ensure_ascii=False, indent=1))
+    if not dry and summary["made"] == 0 and chosen:
+        sys.exit(1)
+
+
+def offline(out, n, day):
+    """Local preview with existing photos + template copy (no API calls, nothing scheduled)."""
+    out = Path(out); out.mkdir(parents=True, exist_ok=True)
+    recipes = build_catalog(Path(tempfile.mkdtemp()))
+    cat = {"knobs": {"creatives_cookbook_share": 0.67}, "recipes": [r for r in recipes if r.get("photo_local")]}
+    chosen = pick(cat, [], day, n)
+    designs = list(DESIGNS)
+    with tempfile.TemporaryDirectory() as tmp:
+        for ri, r in enumerate(chosen):
+            vs = template_copy(r, 3, day)
+            for vi, (v, design) in enumerate(zip(vs, designs)):
+                acc, soft = (r["accent"], r["soft"]) if (r.get("accent") and vi == 0) else PALETTE[(ri * 3 + vi) % len(PALETTE)]
+                uri = prep_photo(r["photo_local"], Path(tmp) / f"p{ri}{vi}.jpg", 300)
+                dst = out / f"sample-{ri + 1}-{design}.jpg"
+                shot(pin_html(design, uri, v, r, acc, soft), dst, tmp)
+                print(dst.name, "|", v["title"])
+
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    val = lambda f, d=None: a[a.index(f) + 1] if f in a else d
+    day = dt.date.fromisoformat(val("--date")) if "--date" in a else dt.datetime.now(dt.timezone.utc).date()
+    if "--catalog" in a:
+        build_catalog(Path(val("--catalog")))
+    elif "--offline" in a:
+        offline(val("--out", str(ROOT / "build" / "creatives_samples")), int(val("--n", 3)), day)
+    else:
+        run(Path(val("--site", ".")).resolve(), day, force="--force" in a, dry="--dry" in a)
