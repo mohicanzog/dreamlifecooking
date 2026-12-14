@@ -20,5 +20,109 @@
    "llm"
   ],
   "notes": []
+ },
+ {
+  "date": "2026-12-15T10:00:00Z",
+  "made_at": "2026-12-14T17:34:13Z",
+  "made": 6,
+  "failed": [],
+  "models": [
+   "codex-gpt-image-2"
+  ],
+  "copy": [
+   "llm"
+  ],
+  "notes": []
+ },
+ {
+  "date": "2026-12-16T10:00:00Z",
+  "made_at": "2026-12-14T17:38:07Z",
+  "made": 6,
+  "failed": [],
+  "models": [
+   "codex-gpt-image-2"
+  ],
+  "copy": [
+   "llm"
+  ],
+  "notes": [
+   "book:bean-book:smoky-black-bean-burgers: rejected 'Black Bean Burgers for Meal Prep (Crispy Patties T': banned claim"
+  ]
+ },
+ {
+  "date": "2026-12-17T10:00:00Z",
+  "made_at": "2026-12-14T17:42:03Z",
+  "made": 5,
+  "failed": [],
+  "models": [
+   "codex-gpt-image-2"
+  ],
+  "copy": [
+   "llm"
+  ],
+  "notes": [
+   "book:protein:salted-caramel-protein-cheesecake-fluff: rejected '10-Minute Protein Cheesecake Fluff for an Easy Veg': non-vegan word",
+   "book:protein:salted-caramel-protein-cheesecake-fluff: rejected 'Protein Cheesecake Fluff | Vegan Salted Caramel De': non-vegan word",
+   "book:protein:salted-caramel-protein-cheesecake-fluff: rejected 'Protein Cheesecake Fluff with Salted Caramel – Coz': duplicate title",
+   "book:protein:salted-caramel-protein-cheesecake-fluff: rejected '10-Minute Vegan Protein Cheesecake Fluff for an Ea': non-vegan word",
+   "book:protein:salted-caramel-protein-cheesecake-fluff: rejected 'Protein Cheesecake Fluff with Maple Caramel (21g P': non-vegan word",
+   "book:protein:salted-caramel-protein-cheesecake-fluff: rejected 'Protein Cheesecake Fluff with Salted Caramel – Coz': duplicate title"
+  ]
+ },
+ {
+  "date": "2026-12-18T10:00:00Z",
+  "made_at": "2026-12-14T17:45:49Z",
+  "made": 6,
+  "failed": [],
+  "models": [
+   "codex-gpt-image-2"
+  ],
+  "copy": [
+   "llm"
+  ],
+  "notes": [
+   "book:protein:chocolate-raspberry-protein-brownies: rejected 'Raspberry Protein Brownies (High-Protein Dessert f': non-vegan word"
+  ]
+ },
+ {
+  "date": "2026-12-19T10:00:00Z",
+  "made_at": "2026-12-14T17:49:45Z",
+  "made": 6,
+  "failed": [],
+  "models": [
+   "codex-gpt-image-2"
+  ],
+  "copy": [
+   "llm"
+  ],
+  "notes": []
+ },
+ {
+  "date": "2026-12-20T10:00:00Z",
+  "made_at": "2026-12-14T17:53:31Z",
+  "made": 6,
+  "failed": [],
+  "models": [
+   "codex-gpt-image-2"
+  ],
+  "copy": [
+   "llm"
+  ],
+  "notes": [
+   "book:protein:berry-vanilla-protein-overnight-oats: rejected 'Vanilla Overnight Oats with Mixed Berries (Vegan, ': non-vegan word"
+  ]
+ },
+ {
+  "date": "2026-12-21T10:00:00Z",
+  "made_at": "2026-12-14T17:57:17Z",
+  "made": 6,
+  "failed": [],
+  "models": [
+   "codex-gpt-image-2"
+  ],
+  "copy": [
+   "llm"
+  ],
+  "notes": []
  }
 ]
