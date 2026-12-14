@@ -1,0 +1,22 @@
+name: Daily Pinterest feed
+# Adds the day's scheduled pins to feeds/*.xml so Pinterest RSS auto-publish picks them up.
+on:
+  schedule:
+    - cron: "15 10 * * *"   # 10:15 UTC daily (5:15 AM Eastern), before the 11:00 UTC first slot
+  workflow_dispatch: {}
+permissions:
+  contents: write
+jobs:
+  feed:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python _feeds/feed_update.py .
+      - run: |
+          git config user.name "Dream Life Cooking bot"
+          git config user.email "noreply@dreamlifecooking.net"
+          git add feeds
+          git diff --cached --quiet || (git commit -m "Daily feed update" && git push)
