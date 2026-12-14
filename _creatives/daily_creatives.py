@@ -82,6 +82,20 @@ def load_env():
     return vals
 
 
+def codex_bin():
+    return shutil.which("codex") or shutil.which("codex.cmd")
+
+
+def codex(prompt, timeout=600):
+    """Run Codex CLI (ChatGPT Plus sign-in) non-interactively; returns (last message, start time)."""
+    t0 = time.time()
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "last.txt"
+        subprocess.run([codex_bin(), "exec", "--skip-git-repo-check", "--ephemeral", "-s", "read-only", "-C", tmp, "-o", str(out), "-"],
+                       input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)  # stdin: codex.cmd cuts argv at newlines
+        return (out.read_text(encoding="utf-8") if out.exists() else ""), t0
+
+
 def post(url, body, headers, timeout=240):
     req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json", **headers})
     with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -232,7 +246,8 @@ def facts(r):
     if r.get("minutes"): f["total_minutes"] = str(r["minutes"])
     if r.get("protein_g") and str(r["protein_g"]).isdigit() and int(r["protein_g"]) >= 15: f["protein_g_per_serving"] = str(r["protein_g"])
     if r.get("serves"): f["serves"] = str(r["serves"])
-    if r["kind"] == "book": f["recipes_in_book"] = str(r["n_recipes"])
+    if r["kind"] == "book":
+        f["recipes_in_book"] = str(r["n_recipes"]); f["other_recipes_in_book"] = str(int(r["n_recipes"]) - 1)
     return f
 
 
@@ -258,15 +273,22 @@ Key ingredients: {'; '.join(r.get('ingredients') or [])}
 Facts you may use (the ONLY numbers allowed anywhere): {json.dumps(facts(r))}
 Link type: {cta}
 The recipe is 100% vegan. Never mention Christmas.
+Title endings already used recently (do NOT reuse these): {'; '.join(sorted(set(RECENT_ANGLES))[:40]) or 'none'}
 Write {n} DIFFERENT variants, each with a different angle (e.g. cozy/comfort, quick/weeknight, meal-prep/high-protein, holiday hosting) and a different title pattern.
 Each variant also needs on-image text for the pin graphic:
 - overlay_title: the searchable dish name, short and punchy, max 34 characters, no emoji
-- overlay_hook: a 2-4 word benefit line, max 26 characters, no emoji (e.g. "One-Pot · Weeknight Easy")
+- overlay_hook: a 2-4 word benefit line, max 26 characters, no emoji (e.g. "One-Pot · Weeknight Easy", "Ready in 25 Minutes"); never end on a bare number
 - alt: alt text describing the dish photo, max 200 characters
 Return JSON only: {{"variants":[{{"title":"...","description":"...","overlay_title":"...","overlay_hook":"...","alt":"..."}}]}}"""
 
 
 def llm(prompt, keys):
+    if keys.get("PROVIDER") == "codex":
+        txt, _ = codex(prompt + "\nDo not run any commands. Reply with the JSON object only.", 300)
+        m = re.search(r"\{.*\}", txt, re.S)
+        if not m:
+            raise RuntimeError("codex returned no JSON: " + txt[:120])
+        return json.loads(m.group(0))
     if keys.get("GEMINI_API_KEY"):
         model = keys.get("GEMINI_TEXT_MODEL", "gemini-2.5-flash")
         j = post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
@@ -280,6 +302,14 @@ def llm(prompt, keys):
     return json.loads(j["choices"][0]["message"]["content"])
 
 
+def angle(t):
+    parts = re.split(r"\s[–|-]\s|\(", t, maxsplit=1)
+    return norm(parts[1]) if len(parts) > 1 else ""
+
+
+RECENT_ANGLES = []  # filled by run(): title endings used in the last 14 days
+
+
 def check(v, r, taken):
     """Return list of problems with a copy variant (empty = OK)."""
     p = []
@@ -290,12 +320,15 @@ def check(v, r, taken):
     if not (150 <= len(d) <= 500): p.append("description length")
     if not ot or len(ot) > 40 or emoji_count(ot) or len(oh) > 30 or emoji_count(oh): p.append("overlay text")
     if re.search(r"\b[A-Z]{4,}\b", t + " " + ot + " " + oh): p.append("all caps")
+    if re.search(r"\d\s*$", ot) or re.search(r"\d\s*$", oh): p.append("overlay ends on a bare number")
     allowed = set(facts(r).values())
     for s in (t, d, ot, oh):
         if BANNED.search(s): p.append("banned claim")
         if NONVEGAN.search(re.sub(r"(vegan|plant-based|dairy-free|egg-free|no) \w+( \w+)?", "", s, flags=re.I)): p.append("non-vegan word")
         for num in re.findall(r"\d+", re.sub(r"#\w+", "", s)):
             if num not in allowed: p.append(f"number {num} not in facts")
+    ang = angle(t)
+    if ang and sum(1 for x in RECENT_ANGLES if x == ang) >= 1: p.append("repeated title ending")
     nt = norm(t)
     if nt in taken or any(similar(nt, x) for x in taken): p.append("duplicate title")
     return p
@@ -325,8 +358,9 @@ def template_copy(r, n, day):
 
 
 def make_copy(r, n, day, cat, keys, taken):
-    if keys.get("GEMINI_API_KEY") or keys.get("OPENAI_API_KEY"):
-        good, notes = [], []
+    notes = []
+    if keys.get("PROVIDER") == "codex" or keys.get("GEMINI_API_KEY") or keys.get("OPENAI_API_KEY"):
+        good = []
         for attempt in range(3):
             try:
                 vs = llm(copy_prompt(r, n + 1, day, cat["brief"]), keys).get("variants", [])
@@ -344,8 +378,14 @@ def make_copy(r, n, day, cat, keys, taken):
                     return good[:n], "llm", notes
         if good:
             return good, "llm", notes
-    vs = [v for v in template_copy(r, n, day) if not check(v, r, taken)]
-    return vs, "template", []
+    vs = []
+    for v in template_copy(r, n, day):
+        probs = check(v, r, taken)
+        if probs:
+            notes.append(f"template rejected '{v['title'][:50]}': {', '.join(sorted(set(probs)))}")
+        else:
+            vs.append(v)
+    return vs, "template", notes
 
 
 # ---------------------------------------------------------------- photos
@@ -355,6 +395,16 @@ def gen_photo(r, design, colour, keys):
     prompt = (f"{dish}. {r.get('sub') or ''} Made with: {ings}. " +
               DESIGNS[design].format(colour_name=COLOUR_NAMES.get(colour, "warm terracotta")) + PHOTO_STYLE)
     errs = []
+    if keys.get("PROVIDER") == "codex":
+        gen = Path.home() / ".codex" / "generated_images"
+        for attempt in range(2):
+            txt, t0 = codex("$imagegen Generate exactly one image (portrait 1024x1536). Do not run any shell commands and do not copy files; "
+                            "just generate it and reply DONE.\n\nImage: " + prompt, 900)
+            new = sorted((f for f in gen.rglob("*.png") if f.stat().st_mtime >= t0 - 1), key=lambda f: f.stat().st_mtime)
+            if new:
+                return new[-1].read_bytes(), "codex-gpt-image-2"
+            errs.append(f"codex: no image ({txt[:100]})")
+        raise RuntimeError("; ".join(errs))
     if keys.get("GEMINI_API_KEY"):
         models = [keys["GEMINI_IMAGE_MODEL"]] if keys.get("GEMINI_IMAGE_MODEL") else ["gemini-3.1-flash-image", "gemini-3.1-flash-image-preview", "gemini-2.5-flash-image"]
         for m in models:
@@ -503,8 +553,12 @@ def gallery(site, items):
     (site / "cp" / "index.html").write_text(doc, encoding="utf-8")
 
 
-def run(site, day, force=False, dry=False):
+def run(site, day, force=False, dry=False, provider=None):
     keys = load_env()
+    if provider == "codex":
+        if not codex_bin():
+            raise SystemExit("codex CLI not found (npm i -g @openai/codex, then codex login)")
+        keys["PROVIDER"] = "codex"
     cat = json.load(open(site / "_creatives" / "catalog.json", encoding="utf-8"))
     log_p = site / "_feeds" / "creatives.json"
     log = json.load(open(log_p, encoding="utf-8")) if log_p.exists() else {"items": []}
@@ -523,13 +577,17 @@ def run(site, day, force=False, dry=False):
     if budget < n_var:
         print(f"monthly cap reached ({used_month} images in {month})"); return
     n_rec = min(n_rec, budget // n_var)
-    if not (keys.get("GEMINI_API_KEY") or keys.get("OPENAI_API_KEY")) and not dry:
+    if not (keys.get("PROVIDER") or keys.get("GEMINI_API_KEY") or keys.get("OPENAI_API_KEY")) and not dry:
         print("No GEMINI_API_KEY / OPENAI_API_KEY: nothing generated"); return
     taken = set(cat["titles"]) | {norm(x["title"]) for x in items}
+    cut14 = (day - dt.timedelta(days=14)).isoformat()
+    RECENT_ANGLES[:] = [angle(x["title"]) for x in items if (x.get("day") or x["date"][:10]) >= cut14]
     chosen = pick(cat, items, day, n_rec)
     start_n = 1 + sum(1 for x in items if dkey(x) == day.isoformat())
     now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
-    summary = {"date": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "made": 0, "failed": [], "models": [], "copy": [], "notes": []}
+    # pins go live on their own day at 10:00 UTC (the 10:15 UTC Action releases them); today's batch goes live now
+    slot = max(now, dt.datetime(day.year, day.month, day.day, 10, tzinfo=dt.timezone.utc))
+    summary = {"date": slot.strftime("%Y-%m-%dT%H:%M:%SZ"), "made_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "made": 0, "failed": [], "models": [], "copy": [], "notes": []}
     designs = list(DESIGNS)
     rng = random.Random(day.toordinal())
     with tempfile.TemporaryDirectory() as tmp:
@@ -551,6 +609,7 @@ def run(site, day, force=False, dry=False):
                     summary["failed"].append(f"{r['id']} {design}: {str(ex)[:160]}")
                     continue
                 taken.add(norm(v["title"]))
+                RECENT_ANGLES.append(angle(v["title"]))
                 items.append({"i": f"cp-{name}", "feed": r["feed"], "board": FEED_BOARDS[r["feed"]], "title": v["title"].strip(),
                               "description": v["description"].strip(), "alt": v.get("alt", "")[:200],
                               "link": r["link"].replace("-fresh", f"-fresh-{design}") if r["kind"] == "book" else r["link"] + f"&utm_content=fresh-{design}-{name}",
@@ -567,9 +626,8 @@ def run(site, day, force=False, dry=False):
         json.dump(runs[-120:], open(runs_p, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
         json.dump(log, open(log_p, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
         gallery(site, items)
-    print(json.dumps(summary, ensure_ascii=False, indent=1))
-    if not dry and summary["made"] == 0 and chosen:
-        sys.exit(1)
+    print(json.dumps(summary, ensure_ascii=False, indent=1), flush=True)
+    return summary["made"]
 
 
 def offline(out, n, day):
@@ -609,4 +667,9 @@ if __name__ == "__main__":
     elif "--offline" in a:
         offline(val("--out", str(ROOT / "build" / "creatives_samples")), int(val("--n", 3)), day)
     else:
-        run(Path(val("--site", ".")).resolve(), day, force="--force" in a, dry="--dry" in a)
+        site = Path(val("--site", ".")).resolve()
+        made = 0
+        for i in range(int(val("--days", 1))):  # --days 7 = make the next 7 days ahead (weekly batch); skips days already done
+            made += run(site, day + dt.timedelta(days=i), force="--force" in a, dry="--dry" in a, provider=val("--provider")) or 0
+        if made == 0 and "--dry" not in a and "--allow-empty" not in a:
+            sys.exit(1)
