@@ -203,7 +203,7 @@ s{color:var(--muted)}
 .phone-g h2 i{color:var(--clay);font-weight:500}
 .phone{width:290px;margin:0 auto;background:#2B2620;border-radius:42px;padding:12px;box-shadow:0 40px 70px -30px rgba(43,38,32,.6);transform:rotate(4deg)}
 .phone .screen{border-radius:32px;overflow:hidden;background:#fff;aspect-ratio:9/19}
-.phone .screen img{width:100%;height:100%;object-fit:cover;object-position:top}
+.phone .screen img{width:auto;height:100%;max-width:none;object-fit:cover;object-position:left top;margin-left:-8%}
 @media(max-width:860px){.phone-g{grid-template-columns:1fr}.phone{width:230px}}
 .card .cover.book3d img{transition:transform .4s ease}
 .card:hover .cover.book3d img{transform:rotateY(-4deg) scale(1.02)}
