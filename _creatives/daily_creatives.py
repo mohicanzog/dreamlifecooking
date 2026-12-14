@@ -594,7 +594,17 @@ if __name__ == "__main__":
     a = sys.argv[1:]
     val = lambda f, d=None: a[a.index(f) + 1] if f in a else d
     day = dt.date.fromisoformat(val("--date")) if "--date" in a else dt.datetime.now(dt.timezone.utc).date()
-    if "--catalog" in a:
+    if "--selftest" in a:  # CI check: compose all 3 designs from a plain test image (no API, nothing published)
+        from PIL import Image
+        site = Path(val("--site", ".")).resolve(); cat = json.load(open(site / "_creatives" / "catalog.json", encoding="utf-8"))
+        r = next(x for x in cat["recipes"] if x["kind"] == "book" and x.get("minutes"))
+        out = Path(val("--out", "selftest")); out.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            Image.new("RGB", (1024, 1536), "#C9A27A").save(Path(tmp) / "t.jpg")
+            for d, v in zip(DESIGNS, template_copy(r, 3, day)):
+                shot(pin_html(d, (Path(tmp) / "t.jpg").as_uri(), v, r, r["accent"], r["soft"]), out / f"{d}.jpg", tmp)
+                print("rendered", out / f"{d}.jpg", (out / f"{d}.jpg").stat().st_size)
+    elif "--catalog" in a:
         build_catalog(Path(val("--catalog")))
     elif "--offline" in a:
         offline(val("--out", str(ROOT / "build" / "creatives_samples")), int(val("--n", 3)), day)

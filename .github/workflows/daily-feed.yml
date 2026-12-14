@@ -5,7 +5,12 @@ name: Daily Pinterest feed
 on:
   schedule:
     - cron: "15 10 * * *"   # 10:15 UTC daily (5:15 AM Eastern), before the 11:00 UTC first slot
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      selftest:
+        description: "Only test-render the 3 pin designs (no API, nothing published)"
+        type: boolean
+        default: false
 permissions:
   contents: write
 concurrency:
@@ -22,8 +27,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Self-test pin rendering
+        if: inputs.selftest
+        run: |
+          pip install -q pillow
+          python _creatives/daily_creatives.py --selftest --site . --out /tmp/selftest
+      - uses: actions/upload-artifact@v4
+        if: inputs.selftest
+        with:
+          name: selftest-pins
+          path: /tmp/selftest
       - name: Fresh AI pins
-        if: env.GEMINI_API_KEY != '' || env.OPENAI_API_KEY != ''
+        if: (env.GEMINI_API_KEY != '' || env.OPENAI_API_KEY != '') && !inputs.selftest
         continue-on-error: true
         run: |
           pip install -q pillow
