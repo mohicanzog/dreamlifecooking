@@ -142,6 +142,10 @@ def build_catalog(site):
                             "accent": meta["accent"], "soft": meta["accent_soft"], "feed": feed,
                             "link": f"https://{SITE}/{slug}/?utm_source=pinterest&utm_medium=social&utm_campaign={slug}&utm_content={r['slug']}-fresh",
                             "photo_local": str(photo) if photo.exists() else None})
+    plan_p = ROOT / "content" / "plan.json"
+    plan_text = json.dumps(json.load(open(plan_p, encoding="utf-8")), ensure_ascii=False).lower() if plan_p.exists() else ""
+    for r in recipes:
+        r["in_plan"] = r["title"].lower() in plan_text
     blog = json.load(open(ROOT / "content" / "old_blog.json", encoding="utf-8"))
     nv_p = ROOT / "content" / "nonvegan_old.json"
     nonvegan = set(json.load(open(nv_p))) if nv_p.exists() else set()
@@ -182,7 +186,8 @@ def build_catalog(site):
     st = json.load(open(st_p, encoding="utf-8")) if st_p.exists() else {}
     knobs = {"creatives_per_day": st.get("creatives_per_day", 3), "creatives_variants": st.get("creatives_variants", 2),
              "creatives_cookbook_share": st.get("creatives_cookbook_share", 0.67), "creatives_monthly_cap": st.get("creatives_monthly_cap", 300),
-             "book_weights": st.get("book_weights"), "trend_keywords": st.get("trend_keywords") or []}
+             "book_weights": st.get("book_weights"), "trend_keywords": st.get("trend_keywords") or [],
+             "campaign": st.get("creatives_campaign")}
     brief = (ROOT / "content" / "PIN_COPY_BRIEF.md").read_text(encoding="utf-8")
     cat = {"built": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "knobs": knobs, "brief": brief,
            "titles": sorted(t for t in titles if t),
@@ -232,6 +237,18 @@ def pick(cat, log_items, day, n_total):
         cands = [r for r in pool if r.get("book") == b and r not in chosen]
         if cands:
             chosen.append(rng.choices(cands, weights=[weight(r) for r in cands])[0])
+    camp = k.get("campaign") or {}
+    if camp and camp.get("start", "9999") <= day.isoformat() <= camp.get("end", "0000"):
+        # January push: swap cookbook picks for recipes inside the 31-Day Reset and link them to the meal plan
+        plan_pool = [r for r in pool if r.get("in_plan") and r not in chosen]
+        n_plan = round(len(chosen) * float(camp.get("share", 0.5)))
+        for i in range(min(n_plan, len(chosen))):
+            if not plan_pool:
+                break
+            r = rng.choices(plan_pool, weights=[weight(x) for x in plan_pool])[0]
+            plan_pool.remove(r)
+            chosen[i] = dict(r, kind="plan", accent="#8C5A2B", soft="#F0E2D2", book_title="The 31-Day Plant-Based Reset",
+                             link=f"https://{SITE}/reset-plan/?utm_source=pinterest&utm_medium=social&utm_campaign=reset-plan&utm_content={r['id'].split(':')[-1]}-fresh")
     blog = [r for r in pool if r["kind"] == "blog"]
     while len(chosen) < n_total and blog:
         r = rng.choices(blog, weights=[weight(r) for r in blog])[0]
@@ -246,6 +263,8 @@ def facts(r):
     if r.get("minutes"): f["total_minutes"] = str(r["minutes"])
     if r.get("protein_g") and str(r["protein_g"]).isdigit() and int(r["protein_g"]) >= 15: f["protein_g_per_serving"] = str(r["protein_g"])
     if r.get("serves"): f["serves"] = str(r["serves"])
+    if r["kind"] == "plan":
+        f["days_in_meal_plan"] = "31"
     if r["kind"] == "book":
         f["recipes_in_book"] = str(r["n_recipes"]); f["other_recipes_in_book"] = str(int(r["n_recipes"]) - 1)
     return f
@@ -259,8 +278,12 @@ def season_hint(day):
 
 
 def copy_prompt(r, n, day, brief):
-    cta = (f"cookbook pin: end with a natural variant of 'Find this recipe and {int(r['n_recipes']) - 1} more in {r['book_title']}.'"
-           if r["kind"] == "book" else "recipe-page pin: end with a natural variant of 'Get the full recipe on Dream Life Cooking.'")
+    if r["kind"] == "plan":
+        cta = ("meal-plan pin (January / Veganuary / New Year reset angle): end with a natural variant of "
+               "'This recipe is part of The 31-Day Plant-Based Reset, a month of vegan meals planned for you with weekly shopping lists.'")
+    else:
+        cta = (f"cookbook pin: end with a natural variant of 'Find this recipe and {int(r['n_recipes']) - 1} more in {r['book_title']}.'"
+               if r["kind"] == "book" else "recipe-page pin: end with a natural variant of 'Get the full recipe on Dream Life Cooking.'")
     return f"""You write Pinterest pin copy for @dreamlifecooking. Follow this brief exactly:
 ---
 {brief}
@@ -341,7 +364,8 @@ def template_copy(r, n, day):
     season = "Winter" if day.month in (12, 1, 2) else ("Spring" if day.month in (3, 4, 5) else ("Summer" if day.month in (6, 7, 8) else "Fall"))
     meal = {"desserts": "Dessert", "breakfast": "Breakfast", "dinners": "Dinner"}.get(r["feed"], "Meal")
     ings = ", ".join(i.split(",")[0] for i in (r.get("ingredients") or [])[:3]).lower()
-    cta = f"Find this recipe and {int(r['n_recipes']) - 1} more in {r['book_title']}." if r["kind"] == "book" else "Get the full recipe on Dream Life Cooking."
+    cta = {"book": f"Find this recipe and {int(r.get('n_recipes') or 1) - 1} more in {r.get('book_title')}.",
+           "plan": "It's one of the recipes in The 31-Day Plant-Based Reset meal plan."}.get(r["kind"], "Get the full recipe on Dream Life Cooking.")
     tag = "#" + re.sub(r"[^A-Za-z0-9]", "", dish.title())
     opts = [
         (f"{dish} – Cozy {season} {meal} 🌱", "Cozy " + meal),
@@ -493,7 +517,7 @@ def pin_html(design, photo_uri, v, r, acc, soft):
                f"h1{{font-size:{ts}px;line-height:.97;text-shadow:0 4px 30px rgba(0,0,0,.35)}}"
                f".cta{{position:absolute;left:50%;bottom:74px;transform:translateX(-50%);background:#FBF7F1;color:{acc};font:800 30px D;padding:24px 46px;border-radius:99px;white-space:nowrap;box-shadow:0 16px 40px -12px rgba(0,0,0,.5)}}"
                ".url{color:rgba(255,255,255,.9);bottom:28px;text-shadow:0 2px 10px rgba(0,0,0,.6)}")
-        cta = "Get the recipe in the book →" if r["kind"] == "book" else "Get the full recipe →"
+        cta = {"book": "Get the recipe in the book →", "plan": "Get the 31-day meal plan →"}.get(r["kind"], "Get the full recipe →")
         body = f"<div class='ph'></div><div class='sh'></div><div class='top'><div class='hook'>{oh}</div><h1>{ot}</h1></div><div class='cta'>{cta}</div><div class='url'>{SITE}</div>"
     else:  # poster
         ts = fit(v["overlay_title"], [(14, 124), (20, 110), (26, 98), (32, 88), (40, 78)])
@@ -593,7 +617,7 @@ def run(site, day, force=False, dry=False, provider=None):
     with tempfile.TemporaryDirectory() as tmp:
         for ri, r in enumerate(chosen):
             if dry:
-                print("would make", n_var, "pins for", r["id"], r["title"]); continue
+                print("would make", n_var, r["kind"], "pins for", r["id"], r["title"], r["link"][:60]); continue
             vs, src, notes = make_copy(r, n_var, day, cat, keys, taken)
             summary["notes"] += [f"{r['id']}: {n}" for n in notes[:6]]
             ds = rng.sample(designs, k=min(n_var, len(designs)))
@@ -612,7 +636,7 @@ def run(site, day, force=False, dry=False, provider=None):
                 RECENT_ANGLES.append(angle(v["title"]))
                 items.append({"i": f"cp-{name}", "feed": r["feed"], "board": FEED_BOARDS[r["feed"]], "title": v["title"].strip(),
                               "description": v["description"].strip(), "alt": v.get("alt", "")[:200],
-                              "link": r["link"].replace("-fresh", f"-fresh-{design}") if r["kind"] == "book" else r["link"] + f"&utm_content=fresh-{design}-{name}",
+                              "link": r["link"].replace("-fresh", f"-fresh-{design}") if r["kind"] in ("book", "plan") else r["link"] + f"&utm_content=fresh-{design}-{name}",
                               "image": f"https://{SITE}/cp/{name}.jpg", "date": summary["date"], "day": day.isoformat(), "recipe_id": r["id"],
                               "design": design, "model": model, "copy_source": src})
                 summary["made"] += 1
