@@ -187,7 +187,7 @@ s{color:var(--muted)}
 @media(max-width:860px){.sticky-buy{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:30;align-items:center;justify-content:space-between;gap:.6rem;
  background:rgba(251,247,241,.97);backdrop-filter:blur(8px);border-top:1px solid var(--line);padding:.6rem 16px calc(.6rem + env(safe-area-inset-bottom))}
  .sticky-buy span{font-size:.85rem;line-height:1.25}.sticky-buy .btn{flex:none} body{padding-bottom:64px}}
-.jbooks{display:grid;grid-template-columns:repeat(4,1fr);gap:1rem;margin:0 0 2.2rem}
+.jbooks{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:1rem;margin:0 0 2.2rem}
 .jb{display:flex;gap:.7rem;align-items:center;background:#fff;border:1px solid var(--line);border-radius:10px;padding:.6rem;text-decoration:none}
 .jb img{width:54px;border-radius:3px}.jb span{font-size:.85rem;color:var(--clay);font-weight:700}.jb b{display:block;color:var(--ink);font-weight:600}
 @media(max-width:760px){.jbooks{grid-template-columns:1fr 1fr}}
@@ -208,3 +208,19 @@ s{color:var(--muted)}
 .card .cover.book3d img{transition:transform .4s ease}
 .card:hover .cover.book3d img{transform:rotateY(-4deg) scale(1.02)}
 .btn{box-shadow:0 10px 22px -12px rgba(181,101,63,.7)}
+
+/* seasonal book band (homepage) */
+.seasonal{background:var(--soft)}
+.seas-g{display:grid;grid-template-columns:minmax(200px,300px) 1fr;gap:3rem;align-items:center;max-width:980px}
+.seas-g img{width:100%;height:auto;border-radius:4px;box-shadow:0 22px 44px -20px rgba(0,0,0,.45)}
+.seasonal .eyebrow{color:var(--acc)}
+.seasonal h2{margin:.2rem 0 .6rem}
+.seasonal .row{display:flex;gap:1rem;align-items:center;flex-wrap:wrap;margin-top:1.2rem}
+@media(max-width:760px){.seas-g{grid-template-columns:1fr;gap:1.6rem}.seas-g>a{max-width:240px;margin:0 auto}}
+/* recipe pages: compact book line above the photo + free cookbook box (14 Dec 2026) */
+.mini-cta{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;background:#fff;border:1px solid #e6ddd0;border-radius:12px;padding:.6rem .8rem;font-size:.95rem;margin:.8rem 0}
+.mini-cta .btn{margin-left:auto}
+.free-box{display:flex;flex-wrap:wrap;align-items:center;gap:1rem;justify-content:space-between;background:#F4EBDD;border-radius:16px;padding:1.4rem;margin:2rem 0}
+.free-box h3{margin:.2rem 0}.free-box p{margin:.2rem 0}
+.legal h2{font-size:1.2rem;margin-top:1.6rem}
+@media(max-width:640px){.mini-cta .btn{margin-left:0}}

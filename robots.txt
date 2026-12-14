@@ -1,5 +1,8 @@
 User-agent: *
 Allow: /
+Disallow: /_creatives/
+Disallow: /_feeds/
+Disallow: /pins-calendar/
 
 User-agent: GPTBot
 Allow: /

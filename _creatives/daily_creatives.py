@@ -39,7 +39,7 @@ SEASON = {12: ["cozy", "soup", "stew", "chili", "hot chocolate", "gingerbread", 
           9: ["apple", "pumpkin", "soup", "meal prep", "chili"], 10: ["pumpkin", "apple", "soup", "stew", "chili", "cozy"],
           11: ["pumpkin", "thanksgiving", "pie", "soup", "stew", "casserole", "cozy"]}
 BANNED = re.compile(r"weight[- ]?loss|lose weight|detox|cleanse|burn(s|ing)? fat|fat[- ]burn|immun|cure|heal|anti-?inflam|skinny|guilt[- ]free|slim|flat belly|christmas", re.I)
-NONVEGAN = re.compile(r"\b(chicken|beef|pork|bacon|fish|salmon|tuna|shrimp|egg|eggs|honey|butter(?!nut| beans| bean)|cheddar|parmesan|feta|yogurt|cream cheese)\b", re.I)
+NONVEGAN = re.compile(r"\b(chicken|beef|pork|bacon|fish|salmon|tuna|shrimp|egg|eggs|honey|(?<!peanut )(?<!almond )(?<!cocoa )(?<!apple )butter(?!nut| beans| bean)|cheddar|parmesan|feta|yogurt|cream cheese)\b", re.I)
 DESIGNS = {
     "band": "45-degree close-up of the dish filling most of the frame, rich saturated colours, glossy texture, gentle steam if warm, "
             "on a warm linen or wooden table with one or two fresh garnish ingredients nearby.",
@@ -82,17 +82,34 @@ def load_env():
     return vals
 
 
+LAST_CODEX_SESSION = [None]  # session id of the last codex exec (its images land in generated_images/<id>/)
+
+
 def codex_bin():
     return shutil.which("codex") or shutil.which("codex.cmd")
 
 
-def codex(prompt, timeout=600):
-    """Run Codex CLI (ChatGPT Plus sign-in) non-interactively; returns (last message, start time)."""
+class CodexLimit(Exception):
+    """ChatGPT Plus / Codex usage limit reached: stop the batch now (retrying only burns more), next run fills the gap."""
+
+
+SPARE = {}  # recipe id -> one extra validated copy variant (reused for that recipe's video pin: no extra Codex call)
+
+
+def codex(prompt, timeout=600, effort="low"):
+    """Run Codex CLI (ChatGPT Plus sign-in) non-interactively; returns (last message, start time).
+    Low reasoning effort: these are simple writing/image calls, and it uses far less of the Plus limit."""
     t0 = time.time()
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "last.txt"
-        subprocess.run([codex_bin(), "exec", "--skip-git-repo-check", "--ephemeral", "-s", "read-only", "-C", tmp, "-o", str(out), "-"],
+        res = subprocess.run([codex_bin(), "exec", "--skip-git-repo-check", "--ephemeral", "-s", "read-only", "-c", f'model_reasoning_effort="{effort}"', "-C", tmp, "-o", str(out), "-"],
                        input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)  # stdin: codex.cmd cuts argv at newlines
+        m = re.search(r"session id:\s*([0-9a-f-]{20,})", (res.stdout or "") + (res.stderr or ""))
+        LAST_CODEX_SESSION[0] = m.group(1) if m else None
+        err = (res.stdout or "") + (res.stderr or "")
+        if re.search(r"usage limit", err, re.I):
+            when = re.search(r"try again at ([^.\n]+)", err)
+            raise CodexLimit("Codex (ChatGPT Plus) usage limit reached" + (f", resets at {when.group(1)}" if when else ""))
         return (out.read_text(encoding="utf-8") if out.exists() else ""), t0
 
 
@@ -133,7 +150,7 @@ def build_catalog(site):
             for g in r.get("ingredients") or []:
                 ings += g["items"] if isinstance(g, dict) else [g]
             cat = r.get("category") or ""
-            feed = "desserts" if slug == "sweet-treats" else ("breakfast" if cat == "Breakfast" else feed_for(r["title"], cat))
+            feed = "desserts" if slug in ("sweet-treats", "valentines") else ("breakfast" if cat == "Breakfast" else feed_for(r["title"], cat))
             photo = ROOT / "build" / "site" / "img" / slug / f"{r['slug']}.jpg"
             recipes.append({"id": f"book:{slug}:{r['slug']}", "kind": "book", "book": slug, "book_title": meta["title"],
                             "n_recipes": len(rs), "title": r["title"], "sub": r.get("subtitle", ""), "category": cat,
@@ -141,7 +158,8 @@ def build_catalog(site):
                             "keyword": r.get("pinterest_keyword") or "", "ingredients": [i[:70] for i in ings[:10]],
                             "accent": meta["accent"], "soft": meta["accent_soft"], "feed": feed,
                             "link": f"https://{SITE}/{slug}/?utm_source=pinterest&utm_medium=social&utm_campaign={slug}&utm_content={r['slug']}-fresh",
-                            "photo_local": str(photo) if photo.exists() else None})
+                            "photo_local": str(photo) if photo.exists() else None,
+                            "window": list(meta["pin_window"]) if meta.get("pin_window") else None})
     plan_p = ROOT / "content" / "plan.json"
     plan_text = json.dumps(json.load(open(plan_p, encoding="utf-8")), ensure_ascii=False).lower() if plan_p.exists() else ""
     for r in recipes:
@@ -223,7 +241,9 @@ def pick(cat, log_items, day, n_total):
             w *= 2
         return w / (1 + count.get(r["id"], 0))
 
-    pool = [r for r in cat["recipes"] if r["id"] not in recent and not NONVEGAN.search(r["title"])]
+    md = day.strftime("%m-%d")
+    in_win = lambda r: not r.get("window") or r["window"][0] <= md <= r["window"][1]  # seasonal books (e.g. Valentine's 01-01..02-14)
+    pool = [r for r in cat["recipes"] if r["id"] not in recent and not NONVEGAN.search(re.sub(r"(vegan|plant-based|dairy-free) \w+( \w+)?", "", r["title"], flags=re.I)) and in_win(r)]
     books = sorted({r["book"] for r in pool if r["kind"] == "book"})
     bw = k.get("book_weights") or {}
     n_book = round(n_total * k.get("creatives_cookbook_share", 0.67))
@@ -231,7 +251,8 @@ def pick(cat, log_items, day, n_total):
     for _ in range(n_book):
         if not books:
             break
-        b = rng.choices(books, weights=[max(float(bw.get(x, 1)), 0.05) for x in books])[0]
+        seas = {r["book"] for r in pool if r.get("window")}
+        b = rng.choices(books, weights=[max(float(bw.get(x, 1)), 0.05) * (3 if x in seas else 1) for x in books])[0]
         if len(books) > 1:
             books.remove(b)  # different book for each cookbook pin of the day
         cands = [r for r in pool if r.get("book") == b and r not in chosen]
@@ -242,7 +263,7 @@ def pick(cat, log_items, day, n_total):
         # January push: swap cookbook picks for recipes inside the 31-Day Reset and link them to the meal plan
         plan_pool = [r for r in pool if r.get("in_plan") and r not in chosen]
         n_plan = round(len(chosen) * float(camp.get("share", 0.5)))
-        for i in range(min(n_plan, len(chosen))):
+        for i in [j for j in range(len(chosen)) if not chosen[j].get("window")][:n_plan]:  # never swap out seasonal-book picks
             if not plan_pool:
                 break
             r = rng.choices(plan_pool, weights=[weight(x) for x in plan_pool])[0]
@@ -295,7 +316,7 @@ Category: {r.get('category') or ''}  Search keyword: {r.get('keyword') or ''}
 Key ingredients: {'; '.join(r.get('ingredients') or [])}
 Facts you may use (the ONLY numbers allowed anywhere): {json.dumps(facts(r))}
 Link type: {cta}
-The recipe is 100% vegan. Never mention Christmas.
+{"This recipe is from our Valentine's dessert cookbook: use Valentine's / Galentine's / date-night angles in the copy. " if r.get("window") else ""}The recipe is 100% vegan. Never mention Christmas.
 Title endings already used recently (do NOT reuse these): {'; '.join(sorted(set(RECENT_ANGLES))[:40]) or 'none'}
 Write {n} DIFFERENT variants, each with a different angle (e.g. cozy/comfort, quick/weeknight, meal-prep/high-protein, holiday hosting) and a different title pattern.
 Each variant also needs on-image text for the pin graphic:
@@ -388,6 +409,8 @@ def make_copy(r, n, day, cat, keys, taken):
         for attempt in range(3):
             try:
                 vs = llm(copy_prompt(r, n + 1, day, cat["brief"]), keys).get("variants", [])
+            except CodexLimit:
+                raise
             except Exception as ex:
                 notes.append(f"llm error {str(ex)[:120]}")
                 time.sleep(4)
@@ -398,8 +421,10 @@ def make_copy(r, n, day, cat, keys, taken):
                     notes.append(f"rejected '{v.get('title', '')[:50]}': {', '.join(sorted(set(probs)))}")
                 else:
                     good.append(v)
-                if len(good) >= n:
-                    return good[:n], "llm", notes
+            if len(good) >= n:
+                if len(good) > n:
+                    SPARE[r["id"]] = good[n]
+                return good[:n], "llm", notes
         if good:
             return good, "llm", notes
     vs = []
@@ -424,7 +449,9 @@ def gen_photo(r, design, colour, keys):
         for attempt in range(2):
             txt, t0 = codex("$imagegen Generate exactly one image (portrait 1024x1536). Do not run any shell commands and do not copy files; "
                             "just generate it and reply DONE.\n\nImage: " + prompt, 900)
-            new = sorted((f for f in gen.rglob("*.png") if f.stat().st_mtime >= t0 - 1), key=lambda f: f.stat().st_mtime)
+            sid = LAST_CODEX_SESSION[0]
+            pool = (gen / sid).glob("*.png") if sid and (gen / sid).is_dir() else gen.rglob("*.png")  # own session folder first (other jobs may run Codex too)
+            new = sorted((f for f in pool if f.stat().st_mtime >= t0 - 1), key=lambda f: f.stat().st_mtime)
             if new:
                 return new[-1].read_bytes(), "codex-gpt-image-2"
             errs.append(f"codex: no image ({txt[:100]})")
@@ -593,14 +620,18 @@ def run(site, day, force=False, dry=False, provider=None):
     k = cat["knobs"]
     month = day.strftime("%Y-%m")
     dkey = lambda x: x.get("day") or x["date"][:10]
-    if not force and any(dkey(x) == day.isoformat() for x in items):
-        print("already ran today; use --force to add more"); return
+    have = sum(1 for x in items if dkey(x) == day.isoformat())
+    target = int(k.get("creatives_per_day", 3)) * max(1, min(3, int(k.get("creatives_variants", 2))))
+    if not force and have >= target - 1:  # day is full (a day cut short by the Codex limit gets topped up next run)
+        print(f"{day}: already has {have} fresh pins"); return
     used_month = sum(1 for x in items if x["date"][:7] == month)
     budget = int(k.get("creatives_monthly_cap", 300)) - used_month
     n_rec, n_var = int(k.get("creatives_per_day", 3)), max(1, min(3, int(k.get("creatives_variants", 2))))
     if budget < n_var:
         print(f"monthly cap reached ({used_month} images in {month})"); return
     n_rec = min(n_rec, budget // n_var)
+    if have and not force:
+        n_rec = min(n_rec, max(1, (target - have) // n_var))
     if not (keys.get("PROVIDER") or keys.get("GEMINI_API_KEY") or keys.get("OPENAI_API_KEY")) and not dry:
         print("No GEMINI_API_KEY / OPENAI_API_KEY: nothing generated"); return
     taken = set(cat["titles"]) | {norm(x["title"]) for x in items}
@@ -628,7 +659,12 @@ def run(site, day, force=False, dry=False, provider=None):
                 try:
                     data, model = gen_photo(r, design, acc, keys)
                     uri = prep_photo(data, Path(tmp) / f"{name}-photo.jpg")
+                    if (ROOT / "content").is_dir():  # local runs keep the raw photo for video pins (tools/video_pins.py)
+                        (ROOT / "content" / "creatives_src").mkdir(exist_ok=True)
+                        shutil.copy(Path(tmp) / f"{name}-photo.jpg", ROOT / "content" / "creatives_src" / f"{name}.jpg")
                     shot(pin_html(design, uri, v, r, acc, soft), site / "cp" / f"{name}.jpg", tmp)
+                except CodexLimit:
+                    raise
                 except Exception as ex:
                     summary["failed"].append(f"{r['id']} {design}: {str(ex)[:160]}")
                     continue
@@ -638,7 +674,8 @@ def run(site, day, force=False, dry=False, provider=None):
                               "description": v["description"].strip(), "alt": v.get("alt", "")[:200],
                               "link": r["link"].replace("-fresh", f"-fresh-{design}") if r["kind"] in ("book", "plan") else r["link"] + f"&utm_content=fresh-{design}-{name}",
                               "image": f"https://{SITE}/cp/{name}.jpg", "date": summary["date"], "day": day.isoformat(), "recipe_id": r["id"],
-                              "design": design, "model": model, "copy_source": src})
+                              "design": design, "model": model, "copy_source": src,
+                              **({"spare_copy": SPARE.pop(r["id"])} if vi == 0 and r["id"] in SPARE else {})})
                 summary["made"] += 1
                 summary["models"].append(model)
                 summary["copy"].append(src)
@@ -693,7 +730,11 @@ if __name__ == "__main__":
     else:
         site = Path(val("--site", ".")).resolve()
         made = 0
-        for i in range(int(val("--days", 1))):  # --days 7 = make the next 7 days ahead (weekly batch); skips days already done
-            made += run(site, day + dt.timedelta(days=i), force="--force" in a, dry="--dry" in a, provider=val("--provider")) or 0
+        try:
+            for i in range(int(val("--days", 1))):  # --days 7 = make the next 7 days ahead (weekly batch); skips days already done
+                made += run(site, day + dt.timedelta(days=i), force="--force" in a, dry="--dry" in a, provider=val("--provider")) or 0
+        except CodexLimit as ex:
+            print(f"STOPPED: {ex}. Pins made so far are kept; the next run fills the rest.", flush=True)
+            sys.exit(0)
         if made == 0 and "--dry" not in a and "--allow-empty" not in a:
             sys.exit(1)
