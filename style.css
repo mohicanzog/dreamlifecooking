@@ -153,3 +153,24 @@ s{color:var(--muted)}
 .book3d::after{content:'';position:absolute;left:3%;top:2%;bottom:2%;width:5px;background:linear-gradient(90deg,rgba(255,255,255,.35),rgba(0,0,0,.15));transform:rotateY(-16deg);transform-origin:left;pointer-events:none}
 .card .cover.book3d{padding:1.4rem 1.6rem .8rem 1.2rem}
 .card .cover.book3d img{box-shadow:inset 6px 0 10px -4px rgba(0,0,0,.45), 12px 16px 26px -12px rgba(30,24,18,.6)}
+
+/* recipe posts */
+.post{padding:2.4rem 0 3rem}
+.post h1{margin:.3rem 0 .6rem}
+.post .eyebrow a{text-decoration:none}
+.hero-img{width:100%;border-radius:10px;margin:1.4rem 0}
+.book-cta{display:grid;grid-template-columns:150px 1fr;gap:1.4rem;align-items:center;background:#fff;border:1.5px solid var(--line);border-radius:12px;padding:1.2rem 1.4rem;margin:1.6rem 0}
+.book-cta h3{font-size:1.3rem;margin:.1rem 0 .3rem}.book-cta p{color:var(--muted);font-size:.95rem}
+@media(max-width:560px){.book-cta{grid-template-columns:90px 1fr;padding:1rem}.book-cta p:not(.eyebrow){display:none}}
+.recipe-card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:1.6rem;margin-top:1.6rem}
+.recipe-card .meta{display:flex;gap:1.6rem;padding:.8rem 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:.6rem 0 1.2rem;flex-wrap:wrap}
+.recipe-card .meta span{display:block;font-size:.7rem;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.rc-cols{display:grid;grid-template-columns:1fr 1.4fr;gap:2rem}
+@media(max-width:700px){.rc-cols{grid-template-columns:1fr}}
+.ings{list-style:none}.ings li{padding:.45rem 0;border-bottom:1px solid var(--line);font-size:.97rem}
+.steps{padding-left:1.2rem}.steps li{margin-bottom:.8rem;line-height:1.6}
+.free-inline{background:var(--oat);border-radius:12px;padding:1.6rem;margin-top:2rem;text-align:center}
+.free-inline p{color:var(--muted);margin:.3rem 0 1rem}
+.rgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:1.2rem}
+.rcard{text-decoration:none;display:block}.rcard img,.rcard .noimg{width:100%;aspect-ratio:4/5;object-fit:cover;border-radius:8px;background:var(--oat);display:block}
+.rcard b{display:block;font-size:.95rem;line-height:1.3;margin-top:.5rem}.rcard small{color:var(--muted)}
