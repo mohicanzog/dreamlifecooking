@@ -300,7 +300,9 @@ def season_hint(day):
 
 def copy_prompt(r, n, day, brief):
     if r["kind"] == "plan":
-        cta = ("meal-plan pin (January / Veganuary / New Year reset angle): end with a natural variant of "
+        cta = ("meal-plan pin (January / Veganuary / New Year reset angle). Work 1-2 of these exact search phrases into the title or description "
+               "naturally: 'January meal plan', 'Veganuary recipes', 'healthy New Year recipes', 'vegan meal plan', 'meal prep for the week', "
+               "'plant-based reset'. Never mention weight loss, detox, diets or body goals. End with a natural variant of "
                "'This recipe is part of The 31-Day Plant-Based Reset, a month of vegan meals planned for you with weekly shopping lists.'")
     else:
         cta = (f"cookbook pin: end with a natural variant of 'Find this recipe and {int(r['n_recipes']) - 1} more in {r['book_title']}.'"
