@@ -1,6 +1,6 @@
-@font-face{font-family:'Fraunces';src:url(fonts/Fraunces.ttf) format('truetype');font-weight:100 900;font-display:swap}
-@font-face{font-family:'Fraunces';src:url(fonts/Fraunces-Italic.ttf) format('truetype');font-weight:100 900;font-style:italic;font-display:swap}
-@font-face{font-family:'DM Sans';src:url(fonts/DMSans.ttf) format('truetype');font-weight:100 1000;font-display:swap}
+@font-face{font-family:'Fraunces';src:url(fonts/Fraunces.woff2) format('woff2'),url(fonts/Fraunces.ttf) format('truetype');font-weight:100 900;font-display:swap}
+@font-face{font-family:'Fraunces';src:url(fonts/Fraunces-Italic.woff2) format('woff2'),url(fonts/Fraunces-Italic.ttf) format('truetype');font-weight:100 900;font-style:italic;font-display:swap}
+@font-face{font-family:'DM Sans';src:url(fonts/DMSans.woff2) format('woff2'),url(fonts/DMSans.ttf) format('truetype');font-weight:100 1000;font-display:swap}
 :root{--cream:#FBF7F1;--oat:#F3EBDF;--ink:#2B2620;--muted:#6E655B;--line:#E6DDD0;--clay:#B5653F;--clay-d:#9A5232;--olive:#56603F}
 *{box-sizing:border-box;margin:0;padding:0}
 html{scroll-behavior:smooth}
@@ -224,3 +224,7 @@ s{color:var(--muted)}
 .free-box h3{margin:.2rem 0}.free-box p{margin:.2rem 0}
 .legal h2{font-size:1.2rem;margin-top:1.6rem}
 @media(max-width:640px){.mini-cta .btn{margin-left:0}}
+
+/* recipe pages without a photo: matched cookbook cover as the hero */
+.hero-cover{max-width:360px;margin:1.4rem auto}
+.hero-cover .hero-img{margin:0}
