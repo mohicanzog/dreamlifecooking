@@ -242,7 +242,7 @@ def pick(cat, log_items, day, n_total):
         return w / (1 + count.get(r["id"], 0))
 
     md = day.strftime("%m-%d")
-    in_win = lambda r: not r.get("window") or r["window"][0] <= md <= r["window"][1]  # seasonal books (e.g. Valentine's 01-01..02-14)
+    in_win = lambda r: not r.get("window") or ((r["window"][0] <= md <= r["window"][1]) if r["window"][0] <= r["window"][1] else (md >= r["window"][0] or md <= r["window"][1]))  # seasonal books (e.g. Valentine's 01-01..02-14)
     pool = [r for r in cat["recipes"] if r["id"] not in recent and not NONVEGAN.search(re.sub(r"(vegan|plant-based|dairy-free) \w+( \w+)?", "", r["title"], flags=re.I)) and in_win(r)]
     books = sorted({r["book"] for r in pool if r["kind"] == "book"})
     bw = k.get("book_weights") or {}
