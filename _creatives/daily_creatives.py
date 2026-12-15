@@ -206,6 +206,10 @@ def build_catalog(site):
              "creatives_cookbook_share": st.get("creatives_cookbook_share", 0.67), "creatives_monthly_cap": st.get("creatives_monthly_cap", 300),
              "book_weights": st.get("book_weights"), "trend_keywords": st.get("trend_keywords") or [],
              "campaign": st.get("creatives_campaign")}
+    cal_p = ROOT / "content" / "calendar.json"
+    themes = [{k: ev[k] for k in ("start", "end", "angle", "keywords") if k in ev}
+              for ev in (json.load(open(cal_p, encoding="utf-8"))["events"] if cal_p.exists() else []) if ev.get("type") == "pins" and ev.get("angle")]
+    knobs["themes"] = themes
     brief = (ROOT / "content" / "PIN_COPY_BRIEF.md").read_text(encoding="utf-8")
     cat = {"built": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "knobs": knobs, "brief": brief,
            "titles": sorted(t for t in titles if t),
@@ -291,7 +295,14 @@ def facts(r):
     return f
 
 
+_THEMES = []
+
+
 def season_hint(day):
+    act = [t for t in _THEMES if t.get("start", "9999") <= day.isoformat() <= t.get("end", "0000")]
+    if act:  # content/calendar.json: what people are searching for 6-8 weeks before each seasonal peak
+        return "; ".join(f"{t['angle']} (search phrases: {', '.join(t.get('keywords', [])[:4])})" for t in act) + \
+               ". Use a seasonal angle only when it fits the dish naturally."
     m = day.month
     return {12: "mid-December into January: cozy winter, holiday hosting, New Year/January reset, meal prep",
             1: "January: New Year reset, Veganuary, meal prep, high-protein, cozy winter",
@@ -620,6 +631,8 @@ def run(site, day, force=False, dry=False, provider=None):
     runs_p = site / "cp" / "runs.json"
     runs = json.load(open(runs_p, encoding="utf-8")) if runs_p.exists() else []
     k = cat["knobs"]
+    global _THEMES
+    _THEMES = k.get("themes") or []
     month = day.strftime("%Y-%m")
     dkey = lambda x: x.get("day") or x["date"][:10]
     have = sum(1 for x in items if dkey(x) == day.isoformat())
