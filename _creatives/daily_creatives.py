@@ -617,6 +617,19 @@ def gallery(site, items):
     (site / "cp" / "index.html").write_text(doc, encoding="utf-8")
 
 
+# fresh pins go live spread over the day (UTC) = 7:00, 9:30, 12:00, 14:30, 17:30, 19:00, 20:30, 21:30 Eastern:
+# breakfast scroll, lunch, after-school and the evening dinner/dessert peak. The GitHub Action releases them every 2 h.
+PIN_SLOTS_UTC = ["12:00", "14:30", "17:00", "19:30", "22:30", "00:00+", "01:30+", "02:30+"]
+
+
+def pin_slot(day, num, now):
+    hh, mm = PIN_SLOTS_UTC[(num - 1) % len(PIN_SLOTS_UTC)].rstrip("+").split(":")
+    t = dt.datetime(day.year, day.month, day.day, int(hh), int(mm), tzinfo=dt.timezone.utc)
+    if PIN_SLOTS_UTC[(num - 1) % len(PIN_SLOTS_UTC)].endswith("+"):
+        t += dt.timedelta(days=1)  # after midnight UTC = same evening in North America
+    return max(t, now).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def run(site, day, force=False, dry=False, provider=None):
     keys = load_env()
     if provider == "codex":
@@ -656,7 +669,7 @@ def run(site, day, force=False, dry=False, provider=None):
     start_n = 1 + sum(1 for x in items if dkey(x) == day.isoformat())
     now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
     # pins go live on their own day at 10:00 UTC (the 10:15 UTC Action releases them); today's batch goes live now
-    slot = max(now, dt.datetime(day.year, day.month, day.day, 10, tzinfo=dt.timezone.utc))
+    slot = max(now, dt.datetime(day.year, day.month, day.day, 10, tzinfo=dt.timezone.utc))  # run-level default
     summary = {"date": slot.strftime("%Y-%m-%dT%H:%M:%SZ"), "made_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "made": 0, "failed": [], "models": [], "copy": [], "notes": []}
     designs = list(DESIGNS)
     rng = random.Random(day.toordinal())
@@ -688,7 +701,7 @@ def run(site, day, force=False, dry=False, provider=None):
                 items.append({"i": f"cp-{name}", "feed": r["feed"], "board": FEED_BOARDS[r["feed"]], "title": v["title"].strip(),
                               "description": v["description"].strip(), "alt": v.get("alt", "")[:200],
                               "link": r["link"].replace("-fresh", f"-fresh-{design}") if r["kind"] in ("book", "plan") else r["link"] + f"&utm_content=fresh-{design}-{name}",
-                              "image": f"https://{SITE}/cp/{name}.jpg", "date": summary["date"], "day": day.isoformat(), "recipe_id": r["id"],
+                              "image": f"https://{SITE}/cp/{name}.jpg", "date": pin_slot(day, num, now), "day": day.isoformat(), "recipe_id": r["id"],
                               "design": design, "model": model, "copy_source": src,
                               **({"spare_copy": SPARE.pop(r["id"])} if vi == 0 and r["id"] in SPARE else {})})
                 summary["made"] += 1
