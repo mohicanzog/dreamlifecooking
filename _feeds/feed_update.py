@@ -10,6 +10,10 @@ cp = site / "_feeds" / "creatives.json"  # fresh AI pins added daily by _creativ
 if cp.exists():
     data["items"] = sorted(data["items"] + json.load(open(cp, encoding="utf-8"))["items"], key=lambda x: x["date"])
 now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+# pins posted through the bulk CSV instead (tools/image_csv.py) are left out so nothing posts twice
+skip_p = site / "_feeds" / "csv_ids.json"
+skip = set(json.load(open(skip_p, encoding="utf-8"))) if skip_p.exists() else set()
+data["items"] = [x for x in data["items"] if f"dlc-rss-{x['i']}" not in skip]
 e = html.escape
 (site / "feeds").mkdir(exist_ok=True)
 for feed, board in data["feeds"].items():
