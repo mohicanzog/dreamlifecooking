@@ -4,7 +4,8 @@ name: Daily Pinterest feed
 # Step 1 only runs when the repo secret GEMINI_API_KEY (or OPENAI_API_KEY) exists; the feed update always runs.
 on:
   schedule:
-    - cron: "15 10 * * *"   # 10:15 UTC daily (5:15 AM Eastern), before the 11:00 UTC first slot
+    - cron: "15 10 * * *"        # 5:15 AM Eastern: makes the day's fresh pins (if an API key exists) + first release
+    - cron: "5 0-3,11-23/2 * * *"  # every 2 h through the North American day: releases pins whose time has come
   workflow_dispatch:
     inputs:
       selftest:
