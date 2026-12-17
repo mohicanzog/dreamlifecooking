@@ -232,5 +232,20 @@
    "llm"
   ],
   "notes": []
+ },
+ {
+  "date": "2026-12-24T10:00:00Z",
+  "made_at": "2026-12-17T01:21:13Z",
+  "made": 8,
+  "failed": [],
+  "models": [
+   "codex-gpt-image-2"
+  ],
+  "copy": [
+   "llm"
+  ],
+  "notes": [
+   "book:protein:cookie-dough-protein-bites: rejected 'Vegan Protein Cookie Dough Bites (No Baking, Ready': non-vegan word"
+  ]
  }
 ]
