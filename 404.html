@@ -1,4 +1,6 @@
 <!DOCTYPE html><html><head><meta charset='utf-8'><title>Dream Life Cooking</title><meta name='robots' content='noindex'><script>(function(){var p=location.pathname.toLowerCase(),t='/';
+if(/^\/(page|category|tag|author)(\/|$)/.test(p)||/\/page\/\d+\/?$/.test(p)){location.replace('/recipe/');return;}
+if(/^\/feed/.test(p)||/\/feed\/?$/.test(p)){location.replace('/');return;}
 if(/dessert|cookie|cake|brownie|cheesecake|pie|crumble|tart|fudge|cocoa|chocolate|latte|gingerbread|sweet|treat|pudding|mousse|bark/.test(p))t='/sweet-treats/';
 if(/protein|oat|chia|smoothie|yogurt|parfait|breakfast|bites|tofu|tempeh|seitan/.test(p))t='/protein/';
 if(/soup|stew|curry|pasta|lasagna|stroganoff|pot-pie|casserole|risotto|gnocchi|noodle|dinner|one-pot|mac/.test(p))t='/one-pot/';
