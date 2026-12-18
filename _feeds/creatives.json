@@ -1432,6 +1432,98 @@
    "design": "band",
    "model": "codex-gpt-image-2",
    "copy_source": "llm"
+  },
+  {
+   "i": "cp-2026-12-25-1",
+   "feed": "dinners",
+   "board": "Cozy Vegan Dinners",
+   "title": "BBQ Tofu Bowl – 29g of Protein per Serving 🌱",
+   "description": "Crispy baked tofu coated in smoky BBQ sauce meets crunchy cabbage slaw, sweet bell peppers and tender baby spinach. This colorful bowl serves 2 and fits right into your January meal plan. Find it in The 31-Day Plant-Based Reset, a month of vegan meals planned for you with weekly shopping lists. #BBQTofu #HighProteinMeals #PlantBasedRecipes #Veganuary",
+   "alt": "Crispy tofu cubes glazed in smoky BBQ sauce over baby spinach with shredded cabbage, zucchini rounds and colorful bell pepper rings.",
+   "link": "https://dreamlifecooking.net/reset-plan/?utm_source=pinterest&utm_medium=social&utm_campaign=reset-plan&utm_content=bbq-tofu-power-bowl-fresh-band-hA",
+   "headline": "A",
+   "image": "https://dreamlifecooking.net/cp/2026-12-25-1.jpg",
+   "date": "2026-12-25T12:00:00Z",
+   "day": "2026-12-25",
+   "recipe_id": "book:protein:bbq-tofu-power-bowl",
+   "design": "band",
+   "model": "codex-gpt-image-2",
+   "copy_source": "llm",
+   "spare_copy": {
+    "title": "BBQ Tofu Bowl | Vegan Meal Prep for the Week 🥣",
+    "description": "Smoky BBQ tofu, bright bell pepper rings and shredded cabbage bring sweet, savory flavor and plenty of crunch to this spinach bowl. Prep the tofu and veggies ahead for easy lunches with 29g of protein per serving. This recipe is part of The 31-Day Plant-Based Reset, a month of vegan meals planned for you with weekly shopping lists. #VeganMealPrep #BBQTofuBowl #MakeAheadLunch #PlantBasedMeals",
+    "overlay_title": "BBQ Tofu Bowl With Crunchy Slaw",
+    "overlay_benefit": "Prep Ahead for Easier Lunches",
+    "overlay_hook": "Meal Prep Friendly",
+    "alt": "A colorful bowl of sticky BBQ tofu, fresh baby spinach, crunchy cabbage slaw, sliced zucchini and bright red and orange bell peppers."
+   }
+  },
+  {
+   "i": "cp-2026-12-25-2",
+   "feed": "desserts",
+   "board": "Vegan Dessert Delights",
+   "title": "Raspberry Mocha Latte – Cozy Valentine's Date Night for Two 🍫",
+   "description": "Rich espresso, dark cocoa and homemade raspberry syrup come together under a cloud of frothy oat milk, like a chocolate truffle in a mug. Make two cozy lattes in just 15 minutes using fresh or frozen berries. Find this recipe and 24 more in Vegan Valentine's Desserts. #RaspberryMocha #ValentinesDrinks #DessertsForTwo #OatMilkLatte",
+   "alt": "Raspberry mocha latte with a chocolate espresso base, homemade raspberry syrup and a thick layer of frothy oat milk.",
+   "link": "https://dreamlifecooking.net/valentines/?utm_source=pinterest&utm_medium=social&utm_campaign=valentines&utm_content=raspberry-mocha-fresh-band-hA",
+   "headline": "A",
+   "image": "https://dreamlifecooking.net/cp/2026-12-25-2.jpg",
+   "date": "2026-12-25T14:30:00Z",
+   "day": "2026-12-25",
+   "recipe_id": "book:valentines:raspberry-mocha",
+   "design": "band",
+   "model": "codex-gpt-image-2",
+   "copy_source": "llm",
+   "spare_copy": {
+    "title": "Raspberry Mocha Latte | Vegan Valentine's Dessert Drink with Oat Milk ✨",
+    "description": "Velvety oat milk foam meets bold espresso and fruity raspberry syrup in this chocolatey dessert latte. Fresh or frozen raspberries work beautifully, and a swirl of vegan whipped cream makes it feel especially festive. Find this recipe and 24 more in Vegan Valentine's Desserts. #VeganValentines #RaspberryMocha #DairyFreeLatte #DessertDrinks",
+    "overlay_title": "Vegan Raspberry Mocha",
+    "overlay_benefit": "Creamy Without the Dairy",
+    "overlay_hook": "Chocolate Meets Raspberry",
+    "alt": "Chocolate raspberry oat milk latte with a creamy foam topping, a swirl of vegan whipped cream and fine dark chocolate shavings."
+   }
+  },
+  {
+   "i": "cp-2026-12-25-3",
+   "feed": "breakfast",
+   "board": "Healthy Vegan Breakfast Recipes",
+   "title": "Apple Butter Breakfast Squares – High-Protein Meal Prep for Busy Mornings 🌱",
+   "description": "Sweet apple butter, cinnamon and vanilla protein powder give these soft oat flour squares a warm, bakery-style flavor. Make a batch in 45 minutes for grab-and-go breakfasts throughout the week. Get the full recipe on Dream Life Cooking. #BreakfastMealPrep #HighProteinBreakfast #AppleButterRecipes #PlantBasedBreakfast",
+   "alt": "Soft, golden-brown apple butter breakfast squares with a tender oat flour crumb and lightly browned edges.",
+   "link": "https://dreamlifecooking.net/recipe/apple-butter-protein-breakfast-squares-cozy-soft-high-protein/?utm_source=pinterest&utm_medium=social&utm_campaign=fresh-pins&utm_content=fresh-band-hA-2026-12-25-3",
+   "headline": "A",
+   "image": "https://dreamlifecooking.net/cp/2026-12-25-3.jpg",
+   "date": "2026-12-25T17:00:00Z",
+   "day": "2026-12-25",
+   "recipe_id": "blog:127",
+   "design": "band",
+   "model": "codex-gpt-image-2",
+   "copy_source": "llm",
+   "spare_copy": {
+    "title": "Apple Butter Oat Squares | Cozy Vegan Breakfast for Veganuary ❄️",
+    "description": "These tender breakfast squares are full of warm cinnamon, nutmeg and sweet apple butter, with a hint of vanilla in every bite. Bake them ahead in 45 minutes to add a little variety to your January meal plan. Get the full recipe on Dream Life Cooking. #VeganuaryRecipes #VeganBreakfast #AppleButterRecipes #MakeAheadBreakfast",
+    "overlay_title": "Apple Butter Oat Squares",
+    "overlay_benefit": "A Cozy Start to Veganuary",
+    "overlay_hook": "Soft and Maple-Sweetened",
+    "alt": "Apple butter oat squares with golden tops, soft centers and a warm brown crumb flecked with spices."
+   }
+  },
+  {
+   "i": "cp-2026-12-25-4",
+   "feed": "breakfast",
+   "board": "Healthy Vegan Breakfast Recipes",
+   "title": "Apple Butter Protein Bars (Soft, Maple-Sweetened & Ready in 45 Minutes)",
+   "description": "Rich apple butter and maple syrup pair with cinnamon and a pinch of nutmeg for a breakfast bar that tastes like spiced apple cake. Oat flour and vanilla plant-based protein powder make these an easy dairy-free breakfast. Find the full recipe on Dream Life Cooking. #AppleButterBars #ProteinBars #DairyFreeBreakfast #OatFlourRecipes",
+   "alt": "Golden apple butter protein bars cut into squares, with a soft, fine-textured interior and a cinnamon-brown top.",
+   "link": "https://dreamlifecooking.net/recipe/apple-butter-protein-breakfast-squares-cozy-soft-high-protein/?utm_source=pinterest&utm_medium=social&utm_campaign=fresh-pins&utm_content=fresh-overlay-hB-2026-12-25-4",
+   "headline": "B",
+   "image": "https://dreamlifecooking.net/cp/2026-12-25-4.jpg",
+   "date": "2026-12-25T19:30:00Z",
+   "day": "2026-12-25",
+   "recipe_id": "blog:127",
+   "design": "overlay",
+   "model": "codex-gpt-image-2",
+   "copy_source": "llm"
   }
  ]
 }

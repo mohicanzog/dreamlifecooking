@@ -247,5 +247,21 @@
   "notes": [
    "book:protein:cookie-dough-protein-bites: rejected 'Vegan Protein Cookie Dough Bites (No Baking, Ready': non-vegan word"
   ]
+ },
+ {
+  "date": "2026-12-25T10:00:00Z",
+  "made_at": "2026-12-18T17:09:03Z",
+  "made": 4,
+  "failed": [
+   "book:protein:bbq-tofu-power-bowl cover: 'cover'",
+   "book:valentines:raspberry-mocha cover: 'cover'"
+  ],
+  "models": [
+   "codex-gpt-image-2"
+  ],
+  "copy": [
+   "llm"
+  ],
+  "notes": []
  }
 ]
