@@ -333,10 +333,13 @@ Link type: {cta}
 Title endings already used recently (do NOT reuse these): {'; '.join(sorted(set(RECENT_ANGLES))[:40]) or 'none'}
 Write {n} DIFFERENT variants, each with a different angle (e.g. cozy/comfort, quick/weeknight, meal-prep/high-protein, holiday hosting) and a different title pattern.
 Each variant also needs on-image text for the pin graphic:
-- overlay_title: the searchable dish name, short and punchy, max 34 characters, no emoji
+- title: START with the dish name / the phrase people search (keyword-first), then the hook; under 100 characters
+- description: add information the title doesn't have (texture, key ingredients, timing, make-ahead), then the soft CTA
+- overlay_title: the searchable dish name, short and punchy, max 6 words and 34 characters, no emoji
+- overlay_benefit: a second on-image headline for an A/B test: benefit or curiosity, max 6 words and 34 characters, no emoji, numbers only from the facts (e.g. "The Cozy Dinner You'll Repeat", "Creamy Without Any Cream")
 - overlay_hook: a 2-4 word benefit line, max 26 characters, no emoji (e.g. "One-Pot · Weeknight Easy", "Ready in 25 Minutes"); never end on a bare number
 - alt: alt text describing the dish photo, max 200 characters
-Return JSON only: {{"variants":[{{"title":"...","description":"...","overlay_title":"...","overlay_hook":"...","alt":"..."}}]}}"""
+Return JSON only: {{"variants":[{{"title":"...","description":"...","overlay_title":"...","overlay_benefit":"...","overlay_hook":"...","alt":"..."}}]}}"""
 
 
 def llm(prompt, keys):
@@ -378,8 +381,12 @@ def check(v, r, taken):
     if not ot or len(ot) > 40 or emoji_count(ot) or len(oh) > 30 or emoji_count(oh): p.append("overlay text")
     if re.search(r"\b[A-Z]{4,}\b", t + " " + ot + " " + oh): p.append("all caps")
     if re.search(r"\d\s*$", ot) or re.search(r"\d\s*$", oh): p.append("overlay ends on a bare number")
+    ob = v.get("overlay_benefit", "").strip()
+    if len(ot.split()) > 6 or (ob and (len(ob.split()) > 6 or len(ob) > 40 or emoji_count(ob))): p.append("overlay headline too long")
+    dish_words = set(norm(r["title"]).split()) - {"vegan", "easy", "the", "a", "and", "with", "for", "of", "in", "cozy", "high", "protein"}
+    if dish_words and not dish_words & set(norm(t).split()[:5]): p.append("title not keyword-first")
     allowed = set(facts(r).values())
-    for s in (t, d, ot, oh):
+    for s in (t, d, ot, oh, ob):
         if BANNED.search(s): p.append("banned claim")
         if NONVEGAN.search(re.sub(r"(vegan|plant-based|dairy-free|egg-free|no) \w+( \w+)?", "", s, flags=re.I)): p.append("non-vegan word")
         for num in re.findall(r"\d+", re.sub(r"#\w+", "", s)):
@@ -539,7 +546,23 @@ def pin_html(design, photo_uri, v, r, acc, soft):
             "h1{font-family:F;font-weight:650;letter-spacing:-.025em;font-variation-settings:'SOFT' 100,'opsz' 144}"
             ".url{position:absolute;bottom:24px;left:0;right:0;text-align:center;font:700 21px D;letter-spacing:.22em;text-transform:uppercase}")
     sticker = (f"<div class='st'><b>{e(mins)}</b><span>minutes</span></div>" if mins and str(mins).isdigit() and int(mins) <= 60 else "")
-    if design == "band":
+    # click cue on recipe-page pins (MOVE 4c): tells people the full recipe is one tap away
+    cue = (f"<div class='cue'>Full recipe →</div>" if r["kind"] == "blog" else "")
+    base += (f".cue{{position:absolute;right:40px;top:40px;background:#2B2620;color:#fff;font:800 30px D;padding:18px 30px;border-radius:99px;box-shadow:0 12px 30px -10px rgba(0,0,0,.45);z-index:3}}")
+    if design == "cover":  # cookbook / meal-plan pins: photo + the book cover mockup (MOVE 4c)
+        ts = fit(v["overlay_title"], [(14, 112), (20, 100), (26, 88), (32, 78), (40, 68)])
+        cov = ROOT / "build" / "site" / "img" / (r.get("book") if r["kind"] == "book" else "reset-plan") / "cover.jpg"
+        covimg = f"<img class='bk' src='{cov.as_uri()}'>" if cov.exists() else ""
+        css = (f".ph{{position:absolute;left:0;right:0;top:0;height:960px;background:url('{photo_uri}') center/cover}}"
+               f".band{{position:absolute;left:0;right:0;bottom:0;height:540px;background:{soft};padding:70px 400px 90px 60px;display:flex;flex-direction:column;justify-content:center}}"
+               f".hook{{font:800 24px D;letter-spacing:.18em;text-transform:uppercase;color:{acc};margin-bottom:18px}}"
+               f"h1{{font-size:{min(ts, 92)}px;line-height:.98;color:#2B2620}}"
+               f".from{{margin-top:24px;font:700 26px D;color:{acc}}}"
+               ".bk{position:absolute;right:46px;bottom:120px;width:330px;transform:rotate(4deg);border-radius:8px;box-shadow:0 34px 70px -24px rgba(0,0,0,.55)}"
+               f".url{{color:{acc};opacity:.85}}")
+        frm = f"From {e(r.get('book_title', ''))}" if r.get("book_title") else ""
+        body = f"<div class='ph'></div><div class='band'><div class='hook'>{oh}</div><h1>{ot}</h1><div class='from'>{frm}</div></div>{covimg}<div class='url'>{SITE}</div>"
+    elif design == "band":
         ts = fit(v["overlay_title"], [(14, 118), (20, 104), (26, 92), (32, 80), (40, 70)])
         css = (f".ph{{position:absolute;left:0;right:0;top:0;height:1010px;background:url('{photo_uri}') center/cover}}"
                f".band{{position:absolute;left:0;right:0;bottom:0;height:490px;background:{acc};color:#fff;padding:70px 64px 80px;text-align:center;display:flex;flex-direction:column;justify-content:center;align-items:center}}"
@@ -547,7 +570,7 @@ def pin_html(design, photo_uri, v, r, acc, soft):
                f"h1{{font-size:{ts}px;line-height:.98;color:#fff}}.url{{color:rgba(255,255,255,.78)}}"
                f".st{{position:absolute;top:46px;right:46px;width:150px;height:150px;border-radius:50%;background:#FBF7F1;color:{acc};display:flex;flex-direction:column;align-items:center;justify-content:center;transform:rotate(8deg);box-shadow:0 12px 30px -10px rgba(0,0,0,.4)}}"
                ".st b{font:700 58px/1 F}.st span{font:800 17px D;letter-spacing:.14em;text-transform:uppercase}")
-        body = f"<div class='ph'></div>{sticker}<div class='band'><div class='hook'>{oh}</div><h1>{ot}</h1></div><div class='url'>{SITE}</div>"
+        body = f"<div class='ph'></div>{sticker if not cue else ''}{cue}<div class='band'><div class='hook'>{oh}</div><h1>{ot}</h1></div><div class='url'>{SITE}</div>"
     elif design == "overlay":
         ts = fit(v["overlay_title"], [(14, 128), (20, 112), (26, 98), (32, 86), (40, 74)])
         css = (f".ph{{position:absolute;inset:0;background:url('{photo_uri}') center/cover}}"
@@ -567,8 +590,8 @@ def pin_html(design, photo_uri, v, r, acc, soft):
                f".ph{{position:absolute;left:70px;right:70px;bottom:90px;height:1010px;border-radius:34px;background:url('{photo_uri}') center/cover;box-shadow:0 40px 80px -30px rgba(0,0,0,.45)}}"
                f".st{{position:absolute;left:34px;bottom:960px;width:160px;height:160px;border-radius:50%;background:{acc};color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;transform:rotate(-9deg);box-shadow:0 12px 30px -10px rgba(0,0,0,.4);z-index:2}}"
                ".st b{font:700 62px/1 F}.st span{font:800 17px D;letter-spacing:.14em;text-transform:uppercase}"
-               f".url{{color:{acc};opacity:.8}}")
-        body = f"<div class='top'><div class='hook'>{oh}</div><h1>{ot}</h1></div><div class='ph'></div>{sticker}<div class='url'>{SITE}</div>"
+               f".url{{color:{acc};opacity:.8}}.cue{{top:auto;bottom:130px;right:96px}}")
+        body = f"<div class='top'><div class='hook'>{oh}</div><h1>{ot}</h1></div><div class='ph'></div>{sticker}{cue}<div class='url'>{SITE}</div>"
     return f"<!doctype html><html><head><meta charset='utf-8'><style>{base}{css}</style></head><body>{body}</body></html>"
 
 
@@ -679,8 +702,12 @@ def run(site, day, force=False, dry=False, provider=None):
                 print("would make", n_var, r["kind"], "pins for", r["id"], r["title"], r["link"][:60]); continue
             vs, src, notes = make_copy(r, n_var, day, cat, keys, taken)
             summary["notes"] += [f"{r['id']}: {n}" for n in notes[:6]]
-            ds = rng.sample(designs, k=min(n_var, len(designs)))
+            pool_d = ["band", "overlay", "cover"] if r["kind"] in ("book", "plan") else ["band", "overlay", "poster"]
+            ds = rng.sample(pool_d, k=min(n_var, len(pool_d)))
             for vi, (v, design) in enumerate(zip(vs, ds)):
+                hl = "A"  # MOVE 4a: headline A/B -- A = dish name, B = benefit/curiosity line
+                if vi % 2 == 1 and v.get("overlay_benefit"):
+                    v = dict(v, overlay_title=v["overlay_benefit"]); hl = "B"
                 acc, soft = (r["accent"], r["soft"]) if (r.get("accent") and vi == 0) else PALETTE[(day.toordinal() + ri * 3 + vi) % len(PALETTE)]
                 num = start_n + summary["made"]
                 name = f"{day.isoformat()}-{num}"
@@ -700,7 +727,8 @@ def run(site, day, force=False, dry=False, provider=None):
                 RECENT_ANGLES.append(angle(v["title"]))
                 items.append({"i": f"cp-{name}", "feed": r["feed"], "board": FEED_BOARDS[r["feed"]], "title": v["title"].strip(),
                               "description": v["description"].strip(), "alt": v.get("alt", "")[:200],
-                              "link": r["link"].replace("-fresh", f"-fresh-{design}") if r["kind"] in ("book", "plan") else r["link"] + f"&utm_content=fresh-{design}-{name}",
+                              "link": r["link"].replace("-fresh", f"-fresh-{design}-h{hl}") if r["kind"] in ("book", "plan") else r["link"] + f"&utm_content=fresh-{design}-h{hl}-{name}",
+                              "headline": hl,
                               "image": f"https://{SITE}/cp/{name}.jpg", "date": pin_slot(day, num, now), "day": day.isoformat(), "recipe_id": r["id"],
                               "design": design, "model": model, "copy_source": src,
                               **({"spare_copy": SPARE.pop(r["id"])} if vi == 0 and r["id"] in SPARE else {})})

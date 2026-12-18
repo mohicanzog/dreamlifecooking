@@ -236,4 +236,41 @@ s{color:var(--muted)}
 .more-links{margin:2rem 0}.more-links h2{font-size:1.4rem;margin:0 0 .7rem}.more-links ul{list-style:none;display:grid;grid-template-columns:1fr 1fr;gap:.5rem 1.4rem;margin:0 0 1rem;padding:0}.more-links li a{color:var(--ink);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}.more-links li a:hover{color:var(--clay)}.more-links .small a{color:var(--clay)}
 @media(max-width:560px){.more-links ul{grid-template-columns:1fr}}
 
+/* /free/ landing page (17 Dec 2026) */
+.lp-hero{padding:3.4rem 0 3.2rem}
+.lp-g{display:grid;grid-template-columns:1.15fr .85fr;gap:3rem;align-items:center}
+.lp-copy .btn.wide{max-width:420px}
+.lp-ticks{margin:0 0 1.4rem}
+.lp-art .book3d{max-width:330px;margin:0 auto}
+.lp-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:1.4rem}
+.lp-card{background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.lp-card img{width:100%;aspect-ratio:4/5;object-fit:cover}
+.lp-card div{padding:1rem 1.1rem 1.15rem}.lp-card h3{font-size:1.2rem;margin:0}
+.lp-card p{color:var(--muted);font-size:.92rem;margin:.3rem 0 .5rem}.lp-card small{color:var(--olive);font-weight:600;font-size:.82rem}
+.lp-steps{list-style:none;counter-reset:s;margin:1.6rem 0 0}
+.lp-steps li{counter-increment:s;display:grid;grid-template-columns:2.4rem 1fr;column-gap:1rem;padding:1rem 0;border-bottom:1px solid var(--line)}
+.lp-steps li::before{content:counter(s);grid-row:span 2;width:2.2rem;height:2.2rem;border-radius:50%;background:var(--clay);color:#fff;font:600 1rem/2.2rem 'Fraunces',serif;text-align:center}
+.lp-steps b{font-weight:600}.lp-steps span{color:var(--muted);font-size:.96rem}
+.lp-cta{max-width:420px;margin:2rem auto 0;text-align:center}
+.lp-thanks a{color:var(--clay);font-weight:600}
+@media(max-width:860px){.lp-g{grid-template-columns:1fr;gap:2rem}.lp-hero{padding:1.8rem 0 2.4rem}.lp-art .book3d{max-width:220px}.lp-cards{grid-template-columns:1fr;max-width:420px;margin:0 auto}}
+/* /affiliates/ */
+.aff-hero h1 i{font-style:italic;font-weight:500;color:var(--clay)}
+.earn b{font:600 1.15rem 'Fraunces',serif;color:var(--olive)}.earn a{color:var(--ink)}
+.kit{display:grid;grid-template-columns:repeat(4,1fr);gap:1.2rem;margin:1rem 0 2rem}
+.kit-covers{grid-template-columns:repeat(6,1fr)}
+.kit figure{background:#fff;border:1px solid var(--line);border-radius:10px;padding:.7rem}
+.kit img{border-radius:5px}.kit figcaption{font-size:.82rem;color:var(--muted);margin-top:.5rem;line-height:1.35}.kit figcaption a{color:var(--clay);font-weight:600}
+.cap{background:#fff;border-left:3px solid var(--clay);border-radius:0 10px 10px 0;padding:1rem 1.2rem;margin:1rem 0;color:var(--ink);font-size:.98rem}
+@media(max-width:860px){.kit{grid-template-columns:repeat(2,1fr)}.kit-covers{grid-template-columns:repeat(3,1fr)}}
+/* /best-vegan-cookbooks/ */
+.disclose{background:var(--oat);border-radius:10px;padding:1rem 1.2rem;font-size:.95rem;margin-top:.4rem}
+.tbl-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--line);border-radius:10px;background:#fff}
+.cmp{border-collapse:collapse;width:100%;min-width:760px;font-size:.92rem}
+.cmp th,.cmp td{text-align:left;vertical-align:top;padding:.8rem .9rem;border-bottom:1px solid var(--line)}
+.cmp thead th{font-size:.72rem;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);background:var(--cream)}
+.cmp tbody th{font-weight:600;white-space:nowrap}.cmp td a,.best p a{color:var(--clay)}
+.hub-note{margin:-1rem 0 1.6rem}.hub-note a{color:var(--clay);font-weight:600}
+@media(max-width:700px){.cmp{min-width:0}.cmp thead{display:none}.cmp tr{display:block;padding:.9rem 0;border-bottom:1px solid var(--line)}.cmp th,.cmp td{display:block;border:0;padding:.2rem 1rem}.cmp tbody th{white-space:normal;font:600 1.15rem 'Fraunces',serif;margin-bottom:.2rem}.cmp td::before{content:attr(data-label);display:block;font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-top:.35rem}}
+
 /* guides */.guide .hero-img{max-width:520px;width:100%;height:auto;display:block;margin:1rem auto 1.4rem;border-radius:12px}.guide .quick{background:#fff;border:1.5px solid var(--line);border-left:5px solid #C2412D;border-radius:10px;padding:1rem 1.2rem;margin:1rem 0 1.4rem}.guide .quick b{font-size:.8rem;letter-spacing:.14em;text-transform:uppercase;color:#C2412D}.guide .quick p{margin:.3rem 0 0}.guide .tbl{overflow-x:auto;margin:1rem 0}.guide table{border-collapse:collapse;width:100%;font-size:.95rem;background:#fff}.guide th,.guide td{border:1px solid var(--line);padding:.55rem .7rem;text-align:left}.guide th{background:#F3ECE2}.guide .tips li{margin:.3rem 0}.rgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:1rem;margin:1rem 0 2rem}.rgrid .rcard{display:block;text-decoration:none;color:inherit;background:#fff;border:1px solid var(--line);border-radius:10px;overflow:hidden}.rgrid .rcard img{width:100%;aspect-ratio:4/5;object-fit:cover;display:block}.rgrid .rcard span{display:block;padding:.6rem .7rem;font-weight:600;font-size:.95rem}.guide .wrap>p{margin:0 0 1rem}.guide .wrap>h2{margin:2rem 0 .6rem}.guide .steps,.guide .tips{margin:0 0 1rem}@media(max-width:480px){.rgrid{grid-template-columns:1fr 1fr;gap:.7rem}.rgrid .rcard span{font-size:.85rem;padding:.5rem .55rem}}.guide .faq details{background:#fff;border:1px solid var(--line);border-radius:8px;padding:.7rem 1rem;margin:.5rem 0}.guide .faq summary{font-weight:600;cursor:pointer}
