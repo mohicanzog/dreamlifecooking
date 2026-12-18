@@ -1524,6 +1524,48 @@
    "design": "overlay",
    "model": "codex-gpt-image-2",
    "copy_source": "llm"
+  },
+  {
+   "i": "cp-2026-12-25-5",
+   "feed": "desserts",
+   "board": "Vegan Dessert Delights",
+   "title": "Gingerbread Latte Recipe – Cozy Coffee Shop Mornings at Home ❄️",
+   "description": "Frothy oat milk and rich espresso meet a homemade gingerbread syrup with maple, molasses, and warming cloves. Make enough for 2 in 10 minutes and finish each mug with a dusting of cinnamon. Find this recipe and 24 more in Vegan Sweet Treats. #GingerbreadLatte #OatMilkLatte #CozyDrinks #WinterCoffee",
+   "alt": "Gingerbread latte with a thick layer of frothy oat milk and a light dusting of ground cinnamon.",
+   "link": "https://dreamlifecooking.net/sweet-treats/?utm_source=pinterest&utm_medium=social&utm_campaign=sweet-treats&utm_content=gingerbread-oat-milk-latte-fresh-band-hA",
+   "headline": "A",
+   "image": "https://dreamlifecooking.net/cp/2026-12-25-5.jpg",
+   "date": "2026-12-25T22:30:00Z",
+   "day": "2026-12-25",
+   "recipe_id": "book:sweet-treats:gingerbread-oat-milk-latte",
+   "design": "band",
+   "model": "codex-gpt-image-2",
+   "copy_source": "llm",
+   "spare_copy": {
+    "title": "Gingerbread Latte for Two | Vegan Winter Brunch Drinks ✨",
+    "description": "A cloud of cinnamon-dusted oat milk tops espresso sweetened with a fragrant blend of ginger, cloves, and molasses. The homemade gingerbread syrup comes together quickly for a leisurely brunch for 2. Find this recipe and 24 more in Vegan Sweet Treats. #GingerbreadLatte #VeganBrunch #WinterDrinks #CoffeeForTwo",
+    "overlay_title": "Gingerbread Latte for Two",
+    "overlay_benefit": "Make Your Own Gingerbread Syrup",
+    "overlay_hook": "Brunch for Two",
+    "alt": "Gingerbread latte with creamy oat milk foam, a sprinkle of cinnamon, and warm caramel-colored coffee underneath."
+   }
+  },
+  {
+   "i": "cp-2026-12-25-6",
+   "feed": "desserts",
+   "board": "Vegan Dessert Delights",
+   "title": "Gingerbread Latte with Oat Milk (Dairy-Free, 10 Minutes)",
+   "description": "Maple syrup and molasses give this creamy latte its signature gingerbread sweetness, with a hint of vanilla and ginger. Use strong brewed coffee if you don't have an espresso machine. Discover this recipe and 24 more in Vegan Sweet Treats. #GingerbreadLatte #DairyFreeCoffee #HomemadeLatte #EasyCoffeeRecipes",
+   "alt": "Creamy gingerbread coffee topped with foamed oat milk and speckles of cinnamon.",
+   "link": "https://dreamlifecooking.net/sweet-treats/?utm_source=pinterest&utm_medium=social&utm_campaign=sweet-treats&utm_content=gingerbread-oat-milk-latte-fresh-cover-hB",
+   "headline": "B",
+   "image": "https://dreamlifecooking.net/cp/2026-12-25-6.jpg",
+   "date": "2026-12-26T00:00:00Z",
+   "day": "2026-12-25",
+   "recipe_id": "book:sweet-treats:gingerbread-oat-milk-latte",
+   "design": "cover",
+   "model": "codex-gpt-image-2",
+   "copy_source": "llm"
   }
  ]
 }
