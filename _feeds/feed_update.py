@@ -7,6 +7,10 @@ from pathlib import Path
 site = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent
 data = json.load(open(site / "_feeds" / "schedule.json", encoding="utf-8"))
 cp = site / "_feeds" / "creatives.json"  # fresh AI pins added daily by _creatives/daily_creatives.py
+# 18 Dec: old-blog (recovered) pins dated from 28 Dec on go only through the bulk CSV (tools/image_csv.py -> replan.py
+# daily caps); RSS releasing them at 10/day would bypass the posting ramp.
+RSS_CUTOFF = "2026-12-28"
+data["items"] = [x for x in data["items"] if x["date"] < RSS_CUTOFF]
 if cp.exists():
     data["items"] = sorted(data["items"] + json.load(open(cp, encoding="utf-8"))["items"], key=lambda x: x["date"])
 now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

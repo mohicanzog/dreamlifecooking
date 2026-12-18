@@ -38,7 +38,7 @@ SEASON = {12: ["cozy", "soup", "stew", "chili", "hot chocolate", "gingerbread", 
           7: ["no-bake", "smoothie", "salad", "frozen", "berry"], 8: ["salad", "zucchini", "tomato", "no-bake", "peach"],
           9: ["apple", "pumpkin", "soup", "meal prep", "chili"], 10: ["pumpkin", "apple", "soup", "stew", "chili", "cozy"],
           11: ["pumpkin", "thanksgiving", "pie", "soup", "stew", "casserole", "cozy"]}
-BANNED = re.compile(r"weight[- ]?loss|lose weight|detox|cleanse|burn(s|ing)? fat|fat[- ]burn|immun|cure|heal|anti-?inflam|skinny|guilt[- ]free|slim|flat belly|christmas", re.I)
+BANNED = re.compile(r"weight[- ]?loss|lose weight|detox|cleanse|burn(s|ing)? fat|fat[- ]burn|immun|\bcur(e|es|ing)\b|\bheal(s|ing)?\b|anti-?inflam|skinny|guilt[- ]free|\bslim(ming)?\b|flat belly|low[- ]?cal|christmas", re.I)
 NONVEGAN = re.compile(r"\b(chicken|beef|pork|bacon|fish|salmon|tuna|shrimp|egg|eggs|honey|(?<!peanut )(?<!almond )(?<!cocoa )(?<!apple )butter(?!nut| beans| bean)|cheddar|parmesan|feta|yogurt|cream cheese)\b", re.I)
 DESIGNS = {
     "band": "45-degree close-up of the dish filling most of the frame, rich saturated colours, glossy texture, gentle steam if warm, "
@@ -47,6 +47,9 @@ DESIGNS = {
                "fresh raw ingredients scattered around it, bright high-key light, vivid and playful. Keep the top third calm and plain (text will go there).",
     "poster": "straight-on eye-level view of the dish in a simple ceramic bowl or plate, clean seamless background in a soft {colour_name} tone, "
               "bright natural light, crisp detail, minimal props, modern cookbook look.",
+    # cookbook/meal-plan pins (MOVE 4c): photo fills the top ~64%, a text panel + book mockup sit below
+    "cover": "slightly elevated 30-degree view of the dish centered in the upper part of the frame, warm natural light, rich appetising colour, "
+             "simple warm table setting with one or two real ingredients from the recipe nearby, inviting home-cooked cookbook look.",
 }
 COLOUR_NAMES = {"#C2412D": "terracotta red", "#B23A62": "raspberry pink", "#1E6E74": "deep teal", "#4E6B2A": "olive green",
                 "#D9822B": "warm saffron orange", "#8C5A2B": "caramel brown", "#2B2620": "charcoal"}
@@ -333,7 +336,7 @@ Link type: {cta}
 Title endings already used recently (do NOT reuse these): {'; '.join(sorted(set(RECENT_ANGLES))[:40]) or 'none'}
 Write {n} DIFFERENT variants, each with a different angle (e.g. cozy/comfort, quick/weeknight, meal-prep/high-protein, holiday hosting) and a different title pattern.
 Each variant also needs on-image text for the pin graphic:
-- title: START with the dish name / the phrase people search (keyword-first), then the hook; under 100 characters
+- title: START with the dish name / the phrase people search (keyword-first), then the hook; never start with a number or time (write "Skillet Lasagna (55 Minutes)", not "55-Minute Skillet Lasagna"); under 100 characters
 - description: add information the title doesn't have (texture, key ingredients, timing, make-ahead), then the soft CTA
 - overlay_title: the searchable dish name, short and punchy, max 6 words and 34 characters, no emoji
 - overlay_benefit: a second on-image headline for an A/B test: benefit or curiosity, max 6 words and 34 characters, no emoji, numbers only from the facts (e.g. "The Cozy Dinner You'll Repeat", "Creamy Without Any Cream")
@@ -385,6 +388,7 @@ def check(v, r, taken):
     if len(ot.split()) > 6 or (ob and (len(ob.split()) > 6 or len(ob) > 40 or emoji_count(ob))): p.append("overlay headline too long")
     dish_words = set(norm(r["title"]).split()) - {"vegan", "easy", "the", "a", "and", "with", "for", "of", "in", "cozy", "high", "protein"}
     if dish_words and not dish_words & set(norm(t).split()[:5]): p.append("title not keyword-first")
+    if re.match(r"\s*\d", t): p.append("title starts with a number: put the dish first, time at the end (e.g. 'Skillet Lasagna (55 Minutes)')")
     allowed = set(facts(r).values())
     for s in (t, d, ot, oh, ob):
         if BANNED.search(s): p.append("banned claim")
