@@ -276,5 +276,34 @@
    "llm"
   ],
   "notes": []
+ },
+ {
+  "date": "2026-12-25T10:00:00Z",
+  "made_at": "2026-12-19T18:22:59Z",
+  "made": 2,
+  "failed": [],
+  "models": [
+   "codex-gpt-image-2"
+  ],
+  "copy": [
+   "llm"
+  ],
+  "notes": []
+ },
+ {
+  "date": "2026-12-26T10:00:00Z",
+  "made_at": "2026-12-19T18:24:24Z",
+  "made": 8,
+  "failed": [],
+  "models": [
+   "codex-gpt-image-2"
+  ],
+  "copy": [
+   "llm"
+  ],
+  "notes": [
+   "book:protein:strawberry-cheesecake-protein-overnight-oats: rejected 'Strawberry Cheesecake Overnight Oats (Make-Ahead V': non-vegan word",
+   "blog:317: rejected 'Savory Quinoa Breakfast Bowl – High-Protein Meal P': repeated title ending"
+  ]
  }
 ]
