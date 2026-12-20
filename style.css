@@ -272,5 +272,47 @@ s{color:var(--muted)}
 .cmp tbody th{font-weight:600;white-space:nowrap}.cmp td a,.best p a{color:var(--clay)}
 .hub-note{margin:-1rem 0 1.6rem}.hub-note a{color:var(--clay);font-weight:600}
 @media(max-width:700px){.cmp{min-width:0}.cmp thead{display:none}.cmp tr{display:block;padding:.9rem 0;border-bottom:1px solid var(--line)}.cmp th,.cmp td{display:block;border:0;padding:.2rem 1rem}.cmp tbody th{white-space:normal;font:600 1.15rem 'Fraunces',serif;margin-bottom:.2rem}.cmp td::before{content:attr(data-label);display:block;font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-top:.35rem}}
+/* 20 Dec CRO: recipe pages = title -> photo -> Jump to recipe -> opt-in strip; sticky bar only after the recipe card */
+.post .hero-img{max-height:55vh;object-fit:cover;margin:.9rem 0 .8rem}
+.post .hero-cover .hero-img{max-height:none;object-fit:contain}
+.post .jump{margin:0}
+.optin-strip{margin:.9rem 0 0;background:#F4EBDD;border-radius:14px;padding:.8rem .9rem}
+.optin-strip>p{font-weight:600;font-size:.98rem;margin:0 0 .5rem}
+.post .book-cta .small a{color:var(--muted)}
+.sticky-buy.late{transition:transform .3s ease;transform:translateY(110%)}
+.sticky-buy.late.show{transform:none}
+/* book pages: refund line, who's cooking, swipeable sample pages */
+.refund-line{font-size:.85rem;color:var(--muted);margin-top:.55rem}
+.whos{background:#fff;border:1px solid var(--line);border-radius:12px;padding:1.2rem 1.4rem;margin:0 0 1rem}
+.whos h2{font-size:1.25rem;margin:0 0 .35rem}.whos p{color:var(--muted);font-size:.97rem}
+.samples a{display:block}
+.samples-note{font-size:.8rem;color:var(--muted);margin:.3rem 0 0;grid-column:1/-1}
+@media(max-width:860px){.samples{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;gap:.8rem;margin:0 -22px;padding:0 22px .4rem}
+ .samples a{flex:0 0 86%;scroll-snap-align:center}.samples .samples-note{display:none}}
+/* bundle page */
+.bphotos{display:grid;grid-template-columns:repeat(3,1fr);gap:.8rem;margin:1.2rem 0}
+.bphotos figure{margin:0}.bphotos img{width:100%;aspect-ratio:4/5;object-fit:cover;border-radius:8px;background:var(--oat)}
+.bphotos figcaption{font-size:.82rem;line-height:1.3;margin-top:.35rem;color:var(--ink)}
+.bbooks{list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:.8rem;margin:1rem 0 0}
+.bbooks li{display:flex;gap:.7rem;align-items:center;background:#fff;border:1px solid var(--line);border-radius:10px;padding:.6rem}
+.bbooks img{width:50px;border-radius:3px;flex:none}.bbooks b{display:block;font-weight:600;line-height:1.25}.bbooks small{color:var(--muted)}.bbooks a{text-decoration:none}
+@media(max-width:560px){.bphotos{grid-template-columns:repeat(2,1fr)}}
+/* nav: 44px tap targets on phones */
+@media(max-width:640px){nav a{display:inline-flex;align-items:center;min-height:44px}nav .pill{min-height:0}nav .pill::after{content:'';position:absolute;inset:-8px -6px}}
+/* on-page MailerLite signup form (tools/signup_form.py) */
+.ml-form{display:flex;flex-wrap:wrap;gap:.6rem;width:100%;max-width:460px;position:relative}
+.ml-form input[type=email]{flex:1 1 220px;min-height:50px;padding:.75rem 1rem;font:inherit;font-size:1rem;border:1.5px solid #CDBFAE;border-radius:12px;background:#fff;color:var(--ink)}
+.ml-form input[type=email]:focus{outline:2px solid #B5653F;outline-offset:1px;border-color:#B5653F}
+.ml-form .btn{flex:1 1 auto;min-height:50px;background:#B5653F}
+.ml-form .btn:disabled{opacity:.7}
+.ml-hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+.ml-consent{flex-basis:100%;font-size:.8rem;color:var(--muted);margin:0}
+.ml-ok{background:#E9F0DF;color:var(--olive);font-weight:600;border-radius:12px;padding:.9rem 1rem;max-width:460px}
+.ml-err{flex-basis:100%;font-size:.88rem;color:#9A3B2A;margin:0}.ml-err a{color:#9A3B2A;font-weight:600}
+.free-box .ml-form{flex:1 1 280px}
+.lp-cta .ml-form{margin:0 auto}
+@media(max-width:640px){.ml-form{max-width:none}.ml-form input[type=email],.ml-form .btn{flex-basis:100%}.ml-form.compact input[type=email]{flex-basis:100%}}
+/* book pages: price + Buy on the first phone screen */
+@media(max-width:860px){.pdp{padding-top:1.2rem}.pcover img{max-width:200px}.pdp .buy h1{font-size:2rem;margin-bottom:.2rem}.pdp .buy .row{margin:.6rem 0}}
 
 /* guides */.guide .hero-img{max-width:520px;width:100%;height:auto;display:block;margin:1rem auto 1.4rem;border-radius:12px}.guide .quick{background:#fff;border:1.5px solid var(--line);border-left:5px solid #C2412D;border-radius:10px;padding:1rem 1.2rem;margin:1rem 0 1.4rem}.guide .quick b{font-size:.8rem;letter-spacing:.14em;text-transform:uppercase;color:#C2412D}.guide .quick p{margin:.3rem 0 0}.guide .tbl{overflow-x:auto;margin:1rem 0}.guide table{border-collapse:collapse;width:100%;font-size:.95rem;background:#fff}.guide th,.guide td{border:1px solid var(--line);padding:.55rem .7rem;text-align:left}.guide th{background:#F3ECE2}.guide .tips li{margin:.3rem 0}.rgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:1rem;margin:1rem 0 2rem}.rgrid .rcard{display:block;text-decoration:none;color:inherit;background:#fff;border:1px solid var(--line);border-radius:10px;overflow:hidden}.rgrid .rcard img{width:100%;aspect-ratio:4/5;object-fit:cover;display:block}.rgrid .rcard span{display:block;padding:.6rem .7rem;font-weight:600;font-size:.95rem}.guide .wrap>p{margin:0 0 1rem}.guide .wrap>h2{margin:2rem 0 .6rem}.guide .steps,.guide .tips{margin:0 0 1rem}@media(max-width:480px){.rgrid{grid-template-columns:1fr 1fr;gap:.7rem}.rgrid .rcard span{font-size:.85rem;padding:.5rem .55rem}}.guide .faq details{background:#fff;border:1px solid var(--line);border-radius:8px;padding:.7rem 1rem;margin:.5rem 0}.guide .faq summary{font-weight:600;cursor:pointer}
