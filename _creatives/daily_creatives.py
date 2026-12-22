@@ -41,16 +41,34 @@ SEASON = {12: ["cozy", "soup", "stew", "chili", "hot chocolate", "gingerbread", 
 BANNED = re.compile(r"weight[- ]?loss|lose weight|detox|cleanse|burn(s|ing)? fat|fat[- ]burn|immun|\bcur(e|es|ing)\b|\bheal(s|ing)?\b|anti-?inflam|skinny|guilt[- ]free|\bslim(ming)?\b|flat belly|low[- ]?cal|christmas", re.I)
 NONVEGAN = re.compile(r"\b(chicken|beef|pork|bacon|fish|salmon|tuna|shrimp|egg|eggs|honey|(?<!peanut )(?<!almond )(?<!cocoa )(?<!apple )butter(?!nut| beans| bean)|cheddar|parmesan|feta|yogurt|cream cheese)\b", re.I)
 DESIGNS = {
-    "band": "45-degree close-up of the dish filling most of the frame, rich saturated colours, glossy texture, gentle steam if warm, "
-            "on a warm linen or wooden table with one or two fresh garnish ingredients nearby.",
-    "overlay": "overhead flat lay: the dish in the lower two thirds of the frame on a bold solid-colour backdrop in {colour_name}, "
-               "fresh raw ingredients scattered around it, bright high-key light, vivid and playful. Keep the top third calm and plain (text will go there).",
-    "poster": "straight-on eye-level view of the dish in a simple ceramic bowl or plate, clean seamless background in a soft {colour_name} tone, "
-              "bright natural light, crisp detail, minimal props, modern cookbook look.",
+    "band": "the dish filling most of the frame, appetising texture, gentle steam if warm, "
+            "on a linen or wooden table with one or two fresh garnish ingredients nearby.",
+    "overlay": "the dish in the lower two thirds of the frame on a {tone} solid-colour backdrop in {colour_name}, "
+               "a few fresh raw ingredients from the recipe around it. Keep the top third calm and plain (text will go there).",
+    "poster": "the dish in a simple ceramic bowl or plate, clean seamless background in a soft {colour_name} tone, "
+              "crisp detail, minimal props, modern cookbook look.",
     # cookbook/meal-plan pins (MOVE 4c): photo fills the top ~64%, a text panel + book mockup sit below
-    "cover": "slightly elevated 30-degree view of the dish centered in the upper part of the frame, warm natural light, rich appetising colour, "
-             "simple warm table setting with one or two real ingredients from the recipe nearby, inviting home-cooked cookbook look.",
+    "cover": "the dish centered in the upper part of the frame, simple table setting with one or two real ingredients "
+             "from the recipe nearby, inviting home-cooked cookbook look.",
+    # 20 Dec (competitor teardown, 04_thumbnails.md): text band across the middle; the photo shows above AND below it
+    "band-mid": "the food fills the frame edge to edge, natural home-cooked styling, one or two real ingredients from the recipe nearby.",
 }
+# Since 20 Dec the camera angle comes from SHOTS (a different shot per variant of the same recipe, so the 3-5 pins of a
+# recipe are never near-duplicates); DESIGNS then only sets the scene/backdrop. Variant 1 is always a reveal (inside/macro).
+SHOTS = {
+    "hero": "Camera: 45-degree view of the whole dish, the serving bowl or plate fully in frame.",
+    "inside": "Camera: tight close-up of a fork or spoon lifting one bite toward the camera, showing the inside texture "
+              "(creamy, saucy, layered, crumb or molten centre), shallow depth of field. The utensil floats in frame, no hands.",
+    "macro": "Camera: eye-level extreme close-up of the most textured part of the dish (crumb, glaze, char, sauce cling, steam), background softly blurred.",
+    "overhead": "Camera: straight top-down view of 2-4 servings with scattered garnish and plenty of negative space.",
+    "lifestyle": "Camera: wider 3/4 view of the dish on a kitchen counter or table, softly blurred kitchen behind, one simple prop (linen napkin, wooden spoon, small bowl of an ingredient).",
+}
+SHOT_TAG = {"hero": "H", "inside": "I", "macro": "M", "overhead": "O", "lifestyle": "L"}
+# ~half of new photos use the bright look (tag -lB), the rest keep the warm look (-lW); pin_type_report.py compares them
+LIGHT = {"B": " Light: bright, airy, high-key daylight from a large window at the side, pale stone, white marble or natural linen surface, "
+              "warm whites, calm soft colours, one accent colour coming from the food itself; no dark wood, no bold coloured backdrop.",
+         "W": " Light: warm, cozy natural light, rich appetising colour."}
+FRESH_DESIGNS = ("band-mid", "band", "overlay", "poster", "cover")  # the order matters for regexes (band-mid before band)
 COLOUR_NAMES = {"#C2412D": "terracotta red", "#B23A62": "raspberry pink", "#1E6E74": "deep teal", "#4E6B2A": "olive green",
                 "#D9822B": "warm saffron orange", "#8C5A2B": "caramel brown", "#2B2620": "charcoal"}
 PHOTO_STYLE = (" Photorealistic editorial food photography, appetising, premium cookbook quality. The food is 100% vegan "
@@ -270,6 +288,8 @@ def pick(cat, log_items, day, n_total):
         # January push: swap cookbook picks for recipes inside the 31-Day Reset and link them to the meal plan
         plan_pool = [r for r in pool if r.get("in_plan") and r not in chosen]
         n_plan = round(len(chosen) * float(camp.get("share", 0.5)))
+        if not n_plan and chosen and float(camp.get("share", 0.5)) > 0 and day.toordinal() % 2 == 0:
+            n_plan = 1  # few recipes a day (3-5 variants each since 20 Dec): alternate days instead of rounding to 0
         for i in [j for j in range(len(chosen)) if not chosen[j].get("window")][:n_plan]:  # never swap out seasonal-book picks
             if not plan_pool:
                 break
@@ -312,6 +332,44 @@ def season_hint(day):
             2: "February: Valentine's, cozy late winter"}.get(m, f"month {m}: use seasonal angles that fit the dish")
 
 
+DESSERT_RX = re.compile(r"cake|cookie|brownie|\bpie\b|tart|crumble|pudding|mousse|cheesecake|fudge|truffle|sorbet|ice cream|bark|bars?\b|slice|turtles|dessert|sweet", re.I)
+ONEPOT_RX = re.compile(r"one[- ]pot|one[- ]pan|skillet|sheet[- ]pan|soup|stew|chili|curry|dal\b|stroganoff|risotto", re.I)
+PROTEIN_RX = re.compile(r"high[- ]protein", re.I)
+
+
+def is_savoury(r):
+    return r["feed"] in ("dinners", "everyday") and not DESSERT_RX.search(r["title"])
+
+
+def protein_ok(r):
+    """'high-protein' only when the recipe's own data says so (>=15 g/serving) or the recipe is a protein recipe."""
+    return "protein_g_per_serving" in facts(r) or r.get("book") == "protein" or bool(PROTEIN_RX.search(r["title"] + " " + (r.get("keyword") or "")))
+
+
+def search_phrases(r):
+    """Head terms people type on Pinterest, only ones that are true for this recipe. Savoury pins aim at the savoury head terms
+    (vegan dinner, easy vegan recipes, vegan meal prep, one-pot vegan): the dessert-only competitor doesn't rank there."""
+    t = r["title"] + " " + (r.get("sub") or "") + " " + (r.get("keyword") or "")
+    if r["feed"] == "desserts" or DESSERT_RX.search(r["title"]):
+        ph = ["vegan dessert recipe", "easy vegan dessert", "dairy-free dessert", "egg-free baking", "vegan baking"]
+    elif r["feed"] == "breakfast":
+        ph = ["vegan breakfast ideas", "easy vegan breakfast", "dairy-free breakfast", "make-ahead breakfast"]
+    else:
+        ph = ["easy vegan dinner", "easy vegan recipes", "vegan meal prep", "vegan dinner recipes", "dairy-free dinner"]
+        if ONEPOT_RX.search(t):
+            ph.insert(1, "one-pot vegan dinner")
+        if re.search(r"lunch|salad|wrap|bowl|sandwich", t, re.I):
+            ph.append("vegan lunch ideas")
+    if protein_ok(r):
+        ph.insert(1, "high-protein vegan")
+    return ph
+
+
+PHRASE_RX = re.compile(r"vegan (dinner|dessert|breakfast|lunch|meal prep|baking|recipes?)|plant-based (dinner|recipes?|meals?)|dairy-free|egg-free|"
+                       r"one-pot|meal prep|high-protein|weeknight dinner|comfort food|easy vegan|breakfast ideas|dessert ideas", re.I)
+CTA_RX = re.compile(r"full recipe|get the recipe|find (this|the) recipe|save (this|it)|dream life cooking|31-day|more in ", re.I)
+
+
 def copy_prompt(r, n, day, brief):
     if r["kind"] == "plan":
         cta = ("meal-plan pin (January / Veganuary / New Year reset angle). Work 1-2 of these exact search phrases into the title or description "
@@ -334,6 +392,10 @@ Facts you may use (the ONLY numbers allowed anywhere): {json.dumps(facts(r))}
 Link type: {cta}
 {"This recipe is from our Valentine's dessert cookbook: use Valentine's / Galentine's / date-night angles in the copy. " if r.get("window") else ""}The recipe is 100% vegan. Never mention Christmas.
 Title endings already used recently (do NOT reuse these): {'; '.join(sorted(set(RECENT_ANGLES))[:40]) or 'none'}
+DESCRIPTION RULES (these replace the description rules in the brief): 250-450 characters, natural sentences, not stuffed, no hashtags.
+1) Start with the dish name. 2) Work in 2-3 of these search phrases word for word, naturally: {'; '.join(search_phrases(r))}.
+3) Say what makes it good (texture, flavour, key ingredients, time or make-ahead). 4) End with the call to action for the link type above, optionally followed by "Save it for later."
+Never claim health effects, weight loss, detox or body results. {"Only say high-protein if it fits (it does for this recipe)." if protein_ok(r) else "Do NOT say high-protein or protein-packed (no protein data for this recipe)."}
 Write {n} DIFFERENT variants, each with a different angle (e.g. cozy/comfort, quick/weeknight, meal-prep/high-protein, holiday hosting) and a different title pattern.
 Each variant also needs on-image text for the pin graphic:
 - title: START with the dish name / the phrase people search (keyword-first), then the hook; never start with a number or time (write "Skillet Lasagna (55 Minutes)", not "55-Minute Skillet Lasagna"); under 100 characters
@@ -341,8 +403,9 @@ Each variant also needs on-image text for the pin graphic:
 - overlay_title: the searchable dish name, short and punchy, max 6 words and 34 characters, no emoji
 - overlay_benefit: a second on-image headline for an A/B test: benefit or curiosity, max 6 words and 34 characters, no emoji, numbers only from the facts (e.g. "The Cozy Dinner You'll Repeat", "Creamy Without Any Cream")
 - overlay_hook: a 2-4 word benefit line, max 26 characters, no emoji (e.g. "One-Pot · Weeknight Easy", "Ready in 25 Minutes"); never end on a bare number
+- overlay_short: the dish name in 2-4 words, max 24 characters, no emoji (for a big-type text band, e.g. "Three Bean Chili", "Chocolate Tart")
 - alt: alt text describing the dish photo, max 200 characters
-Return JSON only: {{"variants":[{{"title":"...","description":"...","overlay_title":"...","overlay_benefit":"...","overlay_hook":"...","alt":"..."}}]}}"""
+Return JSON only: {{"variants":[{{"title":"...","description":"...","overlay_title":"...","overlay_benefit":"...","overlay_hook":"...","overlay_short":"...","alt":"..."}}]}}"""
 
 
 def llm(prompt, keys):
@@ -380,7 +443,13 @@ def check(v, r, taken):
     ot, oh = v.get("overlay_title", "").strip(), v.get("overlay_hook", "").strip()
     if not (10 <= len(t) <= 100): p.append("title length")
     if emoji_count(t) > 1 or (emoji_count(t) == 1 and emoji_count(t[-3:]) == 0): p.append("emoji")
-    if not (150 <= len(d) <= 500): p.append("description length")
+    if not (250 <= len(d) <= 460): p.append("description length (250-450)")
+    if "#" in d: p.append("hashtags in description")
+    if len(set(m.group(0).lower() for m in PHRASE_RX.finditer(d))) < 2: p.append("description needs 2+ search phrases")
+    if not CTA_RX.search(d[-160:]): p.append("description must end with the call to action")
+    if PROTEIN_RX.search(t + " " + d + " " + ot + " " + oh) and not protein_ok(r): p.append("high-protein claim without protein data")
+    osh = v.get("overlay_short", "").strip()
+    if osh and (len(osh) > 26 or len(osh.split()) > 4 or emoji_count(osh)): p.append("overlay_short too long")
     if not ot or len(ot) > 40 or emoji_count(ot) or len(oh) > 30 or emoji_count(oh): p.append("overlay text")
     if re.search(r"\b[A-Z]{4,}\b", t + " " + ot + " " + oh): p.append("all caps")
     if re.search(r"\d\s*$", ot) or re.search(r"\d\s*$", oh): p.append("overlay ends on a bare number")
@@ -417,11 +486,18 @@ def template_copy(r, n, day):
         (f"{dish} ({mins}-Minute Plant-Based {meal})" if mins else f"{dish} (Easy Plant-Based {meal})", f"{mins} Minutes" if mins else "Easy & Plant-Based"),
         (f"Easy {dish} | Dairy-Free {meal} Idea", "Dairy-Free · Easy"),
     ]
+    ph = search_phrases(r)
     out = []
     for i in range(n):
         t, hook = opts[i % len(opts)]
+        p0, p1 = ph[i % len(ph)], ph[(i + 1) % len(ph)]
+        d = (f"{dish}, made with {ings}. {(r.get('sub') or '').rstrip('.') + '. ' if r.get('sub') else ''}"
+             f"One of our favourite {p0} ideas, fully plant-based{f' and ready in {mins} minutes' if mins else ''}, "
+             f"made with everyday ingredients. Pin it to your {p1} board for busy weeks. {cta} Save it for later.")
+        if len(d) < 250:
+            d = d.replace(" Save it for later.", " It keeps well, so leftovers make an easy next-day meal. Save it for later.")
         out.append({"title": t[:100], "overlay_title": dish[:40], "overlay_hook": hook[:30],
-                    "description": f"{r.get('sub') or dish + ' made with ' + ings + '.'} Simple, cozy and 100% plant-based. {cta} {tag} #VeganRecipes #PlantBased",
+                    "overlay_short": " ".join(dish.split()[:4])[:24], "description": d[:450],
                     "alt": f"{dish}, vegan, styled food photo"[:200]})
     return out
 
@@ -462,11 +538,16 @@ def make_copy(r, n, day, cat, keys, taken):
 
 
 # ---------------------------------------------------------------- photos
-def gen_photo(r, design, colour, keys):
+def photo_prompt(r, design, colour, shot="hero", light="W"):
     dish = r["title"]
     ings = ", ".join(i.split(",")[0] for i in (r.get("ingredients") or [])[:8])
-    prompt = (f"{dish}. {r.get('sub') or ''} Made with: {ings}. " +
-              DESIGNS[design].format(colour_name=COLOUR_NAMES.get(colour, "warm terracotta")) + PHOTO_STYLE)
+    scene = DESIGNS[design].format(colour_name=COLOUR_NAMES.get(colour, "warm terracotta"), tone="soft pale" if light == "B" else "bold")
+    return (f"{dish}. {r.get('sub') or ''} Made with: {ings}. {SHOTS.get(shot, SHOTS['hero'])} Scene: " + scene +
+            LIGHT.get(light, LIGHT["W"]) + PHOTO_STYLE)
+
+
+def gen_photo(r, design, colour, keys, shot="hero", light="W"):
+    prompt = photo_prompt(r, design, colour, shot, light)
     errs = []
     if keys.get("PROVIDER") == "codex":
         gen = Path.home() / ".codex" / "generated_images"
@@ -539,7 +620,21 @@ def fit(text, sizes):
     return sizes[-1][1]
 
 
-def pin_html(design, photo_uri, v, r, acc, soft):
+def mid_kicker(r):
+    """Small caps line above the dish name on band-mid pins; numbers only from the recipe's own data."""
+    f = facts(r)
+    if r["feed"] == "desserts" or DESSERT_RX.search(r["title"]):
+        return "Vegan · No eggs · No dairy"
+    if "protein_g_per_serving" in f:
+        return f"Vegan · {f['protein_g_per_serving']}g protein"
+    if f.get("total_minutes", "").isdigit() and int(f["total_minutes"]) <= 45:
+        return f"Vegan · {f['total_minutes']} minutes"
+    if ONEPOT_RX.search(r["title"]):
+        return "Vegan · One pot · No dairy"
+    return "Vegan · Dairy-free · Easy"
+
+
+def pin_html(design, photo_uri, v, r, acc, soft, photo2_uri=None):
     fd = fonts_dir().as_uri()
     ot, oh = e(v["overlay_title"]), e(v["overlay_hook"])
     mins = r.get("minutes")
@@ -566,6 +661,20 @@ def pin_html(design, photo_uri, v, r, acc, soft):
                f".url{{color:{acc};opacity:.85}}")
         frm = f"From {e(r.get('book_title', ''))}" if r.get("book_title") else ""
         body = f"<div class='ph'></div><div class='band'><div class='hook'>{oh}</div><h1>{ot}</h1><div class='from'>{frm}</div></div>{covimg}<div class='url'>{SITE}</div>"
+    elif design == "band-mid":  # 20 Dec: photo / centred text band / photo (adapted from the competitor's best savers, our own styling)
+        osh = (v.get("overlay_short") or v["overlay_title"]).strip()
+        ts = fit(osh, [(12, 108), (16, 100), (20, 92), (26, 84)])
+        p2 = photo2_uri or photo_uri
+        css = (f".p1{{position:absolute;left:0;right:0;top:0;height:600px;background:url('{photo_uri}') center 42%/cover}}"
+               f".p2{{position:absolute;left:0;right:0;bottom:0;height:600px;background:url('{p2}') center {'50%' if photo2_uri else '88%'}/cover}}"
+               ".mid{position:absolute;left:0;right:0;top:600px;height:300px;background:#FBF7F1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 60px}"
+               f".mid:before,.mid:after{{content:'';position:absolute;left:40px;right:40px;height:2px;background:{acc}}}.mid:before{{top:22px}}.mid:after{{bottom:22px}}"
+               f".kick{{font:800 24px D;letter-spacing:.2em;text-transform:uppercase;color:{acc};margin-bottom:16px}}"
+               f"h1{{font-size:{ts}px;line-height:1;color:#2B2620;max-width:880px}}"
+               f".mu{{margin-top:18px;font:700 19px D;letter-spacing:.24em;text-transform:uppercase;color:#6E655B}}"
+               ".cue{top:auto;bottom:40px}")
+        body = (f"<div class='p1'></div><div class='p2'></div><div class='mid'><div class='kick'>{e(mid_kicker(r))}</div>"
+                f"<h1>{e(osh)}</h1><div class='mu'>{SITE}</div></div>{cue}")
     elif design == "band":
         ts = fit(v["overlay_title"], [(14, 118), (20, 104), (26, 92), (32, 80), (40, 70)])
         css = (f".ph{{position:absolute;left:0;right:0;top:0;height:1010px;background:url('{photo_uri}') center/cover}}"
@@ -657,6 +766,38 @@ def pin_slot(day, num, now):
     return max(t, now).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+NO_SRC = [False]  # --no-src: scratch/dry runs don't write content/creatives_src (the video pins read real runs from there)
+
+
+def variant_plan(r, n, day, ri):
+    """(design, shot, light, headline) for each of a recipe's n variants (20 Dec, competitor teardown).
+    - shots are all different; variant 1 (2nd pin) is always the reveal: inside bite or macro
+    - band-mid is in every recipe's set from 3 variants up (3rd A/B arm, headline C), never on variant 1
+    - light alternates bright/warm so ~half of new photos are bright (-lB)."""
+    rng = random.Random(day.toordinal() * 31 + ri)
+    first = rng.choice(["hero", "overhead"])
+    reveal = rng.choice(["inside", "macro"])
+    rest = [x for x in ("overhead" if first == "hero" else "hero", "lifestyle", "macro" if reveal == "inside" else "inside")]
+    shots = ([first, reveal] + rest)[:n] if n <= 5 else [first, reveal] + rest + rng.sample(list(SHOTS), n - 5)
+    pool = ["band", "overlay", "cover"] if r["kind"] in ("book", "plan") else ["band", "overlay", "poster"]
+    rng.shuffle(pool)
+    designs = []
+    for vi in range(n):
+        if vi == 2 or (n == 2 and vi == 0 and (day.toordinal() + ri) % 3 == 0):
+            designs.append("band-mid")
+        else:
+            designs.append(pool[len([d for d in designs if d != "band-mid"]) % len(pool)])
+    heads = ["C" if d == "band-mid" else None for d in designs]
+    ab = (day.toordinal() + ri) % 2  # alternate who starts, so A and B get the same share over time
+    k = 0
+    for vi in range(n):
+        if heads[vi] is None:  # A, B, then alternating from a day-dependent start
+            heads[vi] = "AB"[k] if k < 2 else "AB"[(k + ab) % 2]
+            k += 1
+    lights = ["B" if (vi + day.toordinal() + ri) % 2 == 0 else "W" for vi in range(n)]
+    return list(zip(designs, shots, lights, heads))
+
+
 def run(site, day, force=False, dry=False, provider=None):
     keys = load_env()
     if provider == "codex":
@@ -670,18 +811,23 @@ def run(site, day, force=False, dry=False, provider=None):
     (site / "cp").mkdir(exist_ok=True)
     runs_p = site / "cp" / "runs.json"
     runs = json.load(open(runs_p, encoding="utf-8")) if runs_p.exists() else []
-    k = cat["knobs"]
+    k = dict(cat["knobs"])
+    st_p = ROOT / "content" / "optimizer_state.json"  # local knobs win over the (possibly older) deployed catalog
+    if st_p.exists():
+        st = json.load(open(st_p, encoding="utf-8"))
+        k.update({x: st[x] for x in ("creatives_per_day", "creatives_variants", "creatives_cookbook_share", "creatives_monthly_cap") if x in st})
+        cat = dict(cat, knobs=k)
     global _THEMES
     _THEMES = k.get("themes") or []
     month = day.strftime("%Y-%m")
     dkey = lambda x: x.get("day") or x["date"][:10]
     have = sum(1 for x in items if dkey(x) == day.isoformat())
-    target = int(k.get("creatives_per_day", 3)) * max(1, min(3, int(k.get("creatives_variants", 2))))
+    target = int(k.get("creatives_per_day", 3)) * max(1, min(5, int(k.get("creatives_variants", 2))))
     if not force and have >= target - 1:  # day is full (a day cut short by the Codex limit gets topped up next run)
         print(f"{day}: already has {have} fresh pins"); return
     used_month = sum(1 for x in items if x["date"][:7] == month)
     budget = int(k.get("creatives_monthly_cap", 300)) - used_month
-    n_rec, n_var = int(k.get("creatives_per_day", 3)), max(1, min(3, int(k.get("creatives_variants", 2))))
+    n_rec, n_var = int(k.get("creatives_per_day", 3)), max(1, min(5, int(k.get("creatives_variants", 2))))
     if budget < n_var:
         print(f"monthly cap reached ({used_month} images in {month})"); return
     n_rec = min(n_rec, budget // n_var)
@@ -704,24 +850,32 @@ def run(site, day, force=False, dry=False, provider=None):
         for ri, r in enumerate(chosen):
             if dry:
                 print("would make", n_var, r["kind"], "pins for", r["id"], r["title"], r["link"][:60]); continue
+            if r["kind"] == "blog" and "/recipe/" not in r["link"]:  # recipe pins always land on their own recipe page
+                summary["failed"].append(f"{r['id']}: not a /recipe/ link ({r['link'][:60]})"); continue
             vs, src, notes = make_copy(r, n_var, day, cat, keys, taken)
             summary["notes"] += [f"{r['id']}: {n}" for n in notes[:6]]
-            pool_d = ["band", "overlay", "cover"] if r["kind"] in ("book", "plan") else ["band", "overlay", "poster"]
-            ds = rng.sample(pool_d, k=min(n_var, len(pool_d)))
-            for vi, (v, design) in enumerate(zip(vs, ds)):
-                hl = "A"  # MOVE 4a: headline A/B -- A = dish name, B = benefit/curiosity line
-                if vi % 2 == 1 and v.get("overlay_benefit"):
-                    v = dict(v, overlay_title=v["overlay_benefit"]); hl = "B"
+            plan_v = variant_plan(r, len(vs), day, ri)
+            photos = {}  # vi -> prepared photo uri (band-mid reuses the reveal shot of the same recipe for its lower half)
+            for vi, (v, (design, shot_k, light, hl)) in enumerate(zip(vs, plan_v)):
+                # headline arms: A = dish name, B = benefit/curiosity line, C = band-mid text band (short dish name, big serif)
+                if hl == "B":
+                    if v.get("overlay_benefit"):
+                        v = dict(v, overlay_title=v["overlay_benefit"])
+                    else:
+                        hl = "A"
                 acc, soft = (r["accent"], r["soft"]) if (r.get("accent") and vi == 0) else PALETTE[(day.toordinal() + ri * 3 + vi) % len(PALETTE)]
                 num = start_n + summary["made"]
                 name = f"{day.isoformat()}-{num}"
+                tag = f"h{hl}-l{light}-s{SHOT_TAG[shot_k]}"
                 try:
-                    data, model = gen_photo(r, design, acc, keys)
+                    data, model = gen_photo(r, design, acc, keys, shot_k, light)
                     uri = prep_photo(data, Path(tmp) / f"{name}-photo.jpg")
-                    if (ROOT / "content").is_dir():  # local runs keep the raw photo for video pins (tools/video_pins.py)
+                    photos[vi] = uri
+                    if (ROOT / "content").is_dir() and not NO_SRC[0]:  # local runs keep the raw photo for video pins (tools/video_pins.py)
                         (ROOT / "content" / "creatives_src").mkdir(exist_ok=True)
                         shutil.copy(Path(tmp) / f"{name}-photo.jpg", ROOT / "content" / "creatives_src" / f"{name}.jpg")
-                    shot(pin_html(design, uri, v, r, acc, soft), site / "cp" / f"{name}.jpg", tmp)
+                    p2 = photos.get(1) if (design == "band-mid" and vi != 1) else None
+                    shot(pin_html(design, uri, v, r, acc, soft, p2), site / "cp" / f"{name}.jpg", tmp)
                 except CodexLimit:
                     raise
                 except Exception as ex:
@@ -731,8 +885,8 @@ def run(site, day, force=False, dry=False, provider=None):
                 RECENT_ANGLES.append(angle(v["title"]))
                 items.append({"i": f"cp-{name}", "feed": r["feed"], "board": FEED_BOARDS[r["feed"]], "title": v["title"].strip(),
                               "description": v["description"].strip(), "alt": v.get("alt", "")[:200],
-                              "link": r["link"].replace("-fresh", f"-fresh-{design}-h{hl}") if r["kind"] in ("book", "plan") else r["link"] + f"&utm_content=fresh-{design}-h{hl}-{name}",
-                              "headline": hl,
+                              "link": r["link"].replace("-fresh", f"-fresh-{design}-{tag}") if r["kind"] in ("book", "plan") else r["link"] + f"&utm_content=fresh-{design}-{tag}-{name}",
+                              "headline": hl, "shot": shot_k, "light": light, "variant": vi + 1,
                               "image": f"https://{SITE}/cp/{name}.jpg", "date": pin_slot(day, num, now), "day": day.isoformat(), "recipe_id": r["id"],
                               "design": design, "model": model, "copy_source": src,
                               **({"spare_copy": SPARE.pop(r["id"])} if vi == 0 and r["id"] in SPARE else {})})
@@ -780,7 +934,7 @@ if __name__ == "__main__":
         out = Path(val("--out", "selftest")); out.mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory() as tmp:
             Image.new("RGB", (1024, 1536), "#C9A27A").save(Path(tmp) / "t.jpg")
-            for d, v in zip(DESIGNS, template_copy(r, 3, day)):
+            for d, v in zip(DESIGNS, template_copy(r, len(DESIGNS), day)):
                 shot(pin_html(d, (Path(tmp) / "t.jpg").as_uri(), v, r, r["accent"], r["soft"]), out / f"{d}.jpg", tmp)
                 print("rendered", out / f"{d}.jpg", (out / f"{d}.jpg").stat().st_size)
     elif "--catalog" in a:
@@ -789,6 +943,7 @@ if __name__ == "__main__":
         offline(val("--out", str(ROOT / "build" / "creatives_samples")), int(val("--n", 3)), day)
     else:
         site = Path(val("--site", ".")).resolve()
+        NO_SRC[0] = "--no-src" in a
         made = 0
         try:
             for i in range(int(val("--days", 1))):  # --days 7 = make the next 7 days ahead (weekly batch); skips days already done
