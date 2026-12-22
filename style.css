@@ -314,5 +314,17 @@ s{color:var(--muted)}
 @media(max-width:640px){.ml-form{max-width:none}.ml-form input[type=email],.ml-form .btn{flex-basis:100%}.ml-form.compact input[type=email]{flex-basis:100%}}
 /* book pages: price + Buy on the first phone screen */
 @media(max-width:860px){.pdp{padding-top:1.2rem}.pcover img{max-width:200px}.pdp .buy h1{font-size:2rem;margin-bottom:.2rem}.pdp .buy .row{margin:.6rem 0}}
+/* 21 Dec: recipe depth sections, Save to Pinterest, related image cards */
+.post .jump{display:flex;gap:.5rem;align-items:stretch}.post .jump .btn.wide{flex:1;width:auto}
+.pin-save{display:inline-flex;align-items:center;justify-content:center;gap:.35rem;padding:.6rem 1rem;border:1px solid var(--line);border-radius:99px;background:#fff;color:var(--ink);text-decoration:none;font-size:.92rem;font-weight:600;white-space:nowrap}
+.pin-save svg{color:#E60023;flex:none}.pin-save:hover{border-color:var(--clay)}.pin-save.sm{padding:.35rem .8rem;font-size:.82rem}
+.rc-head{display:flex;justify-content:space-between;align-items:center;gap:.8rem}.rc-head h2{margin:0}
+.rx-sec{margin:1.8rem 0}.rx-sec h2{font-size:1.35rem;margin:0 0 .6rem}
+.rx-why,.rx-tips{padding-left:1.2rem;margin:0}.rx-why li,.rx-tips li{margin:.45rem 0;line-height:1.55}
+.rx-faq h3{font-size:1.02rem;margin:1.1rem 0 .3rem}.rx-faq p{margin:0;line-height:1.6}
+.rel-cards{display:grid;grid-template-columns:repeat(4,1fr);gap:.9rem;margin:0 0 1rem}
+.rel-card{text-decoration:none;color:var(--ink);display:block}.rel-card img{width:100%;aspect-ratio:4/5;object-fit:cover;border-radius:8px;background:var(--oat);display:block}
+.rel-card b{display:block;font-size:.9rem;line-height:1.3;margin-top:.4rem}.rel-card:hover b{color:var(--clay)}
+@media(max-width:560px){.rel-cards{grid-template-columns:1fr 1fr}}
 
 /* guides */.guide .hero-img{max-width:520px;width:100%;height:auto;display:block;margin:1rem auto 1.4rem;border-radius:12px}.guide .quick{background:#fff;border:1.5px solid var(--line);border-left:5px solid #C2412D;border-radius:10px;padding:1rem 1.2rem;margin:1rem 0 1.4rem}.guide .quick b{font-size:.8rem;letter-spacing:.14em;text-transform:uppercase;color:#C2412D}.guide .quick p{margin:.3rem 0 0}.guide .tbl{overflow-x:auto;margin:1rem 0}.guide table{border-collapse:collapse;width:100%;font-size:.95rem;background:#fff}.guide th,.guide td{border:1px solid var(--line);padding:.55rem .7rem;text-align:left}.guide th{background:#F3ECE2}.guide .tips li{margin:.3rem 0}.rgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:1rem;margin:1rem 0 2rem}.rgrid .rcard{display:block;text-decoration:none;color:inherit;background:#fff;border:1px solid var(--line);border-radius:10px;overflow:hidden}.rgrid .rcard img{width:100%;aspect-ratio:4/5;object-fit:cover;display:block}.rgrid .rcard span{display:block;padding:.6rem .7rem;font-weight:600;font-size:.95rem}.guide .wrap>p{margin:0 0 1rem}.guide .wrap>h2{margin:2rem 0 .6rem}.guide .steps,.guide .tips{margin:0 0 1rem}@media(max-width:480px){.rgrid{grid-template-columns:1fr 1fr;gap:.7rem}.rgrid .rcard span{font-size:.85rem;padding:.5rem .55rem}}.guide .faq details{background:#fff;border:1px solid var(--line);border-radius:8px;padding:.7rem 1rem;margin:.5rem 0}.guide .faq summary{font-weight:600;cursor:pointer}

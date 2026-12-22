@@ -335,6 +335,8 @@ def season_hint(day):
 DESSERT_RX = re.compile(r"cake|cookie|brownie|\bpie\b|tart|crumble|pudding|mousse|cheesecake|fudge|truffle|sorbet|ice cream|bark|bars?\b|slice|turtles|dessert|sweet", re.I)
 ONEPOT_RX = re.compile(r"one[- ]pot|one[- ]pan|skillet|sheet[- ]pan|soup|stew|chili|curry|dal\b|stroganoff|risotto", re.I)
 PROTEIN_RX = re.compile(r"high[- ]protein", re.I)
+DRINK_RX = re.compile(r"latte|cocoa|hot chocolate|smoothie|\bchai\b|\btea\b|milkshake|lemonade|coffee|eggnog", re.I)
+DRINK_HOT = re.compile(r"latte|cocoa|hot chocolate|chai|tea|coffee", re.I)
 
 
 def is_savoury(r):
@@ -350,7 +352,10 @@ def search_phrases(r):
     """Head terms people type on Pinterest, only ones that are true for this recipe. Savoury pins aim at the savoury head terms
     (vegan dinner, easy vegan recipes, vegan meal prep, one-pot vegan): the dessert-only competitor doesn't rank there."""
     t = r["title"] + " " + (r.get("sub") or "") + " " + (r.get("keyword") or "")
-    if r["feed"] == "desserts" or DESSERT_RX.search(r["title"]):
+    if DRINK_RX.search(r["title"]):
+        ph = ["vegan drink recipe", "dairy-free latte" if re.search(r"latte|coffee|chai", r["title"], re.I) else "dairy-free drinks",
+              "cozy winter drinks" if r.get("feed") != "breakfast" and DRINK_HOT.search(r["title"]) else "easy vegan recipes", "oat milk recipes"]
+    elif r["feed"] == "desserts" or DESSERT_RX.search(r["title"]):
         ph = ["vegan dessert recipe", "easy vegan dessert", "dairy-free dessert", "egg-free baking", "vegan baking"]
     elif r["feed"] == "breakfast":
         ph = ["vegan breakfast ideas", "easy vegan breakfast", "dairy-free breakfast", "make-ahead breakfast"]
@@ -365,7 +370,7 @@ def search_phrases(r):
     return ph
 
 
-PHRASE_RX = re.compile(r"vegan (dinner|dessert|breakfast|lunch|meal prep|baking|recipes?)|plant-based (dinner|recipes?|meals?)|dairy-free|egg-free|"
+PHRASE_RX = re.compile(r"vegan (dinner|dessert|breakfast|lunch|meal prep|baking|drinks?|recipes?)|oat milk|winter drinks|plant-based (dinner|recipes?|meals?)|dairy-free|egg-free|"
                        r"one-pot|meal prep|high-protein|weeknight dinner|comfort food|easy vegan|breakfast ideas|dessert ideas", re.I)
 CTA_RX = re.compile(r"full recipe|get the recipe|find (this|the) recipe|save (this|it)|dream life cooking|31-day|more in ", re.I)
 
@@ -492,7 +497,7 @@ def template_copy(r, n, day):
         t, hook = opts[i % len(opts)]
         p0, p1 = ph[i % len(ph)], ph[(i + 1) % len(ph)]
         d = (f"{dish}, made with {ings}. {(r.get('sub') or '').rstrip('.') + '. ' if r.get('sub') else ''}"
-             f"One of our favourite {p0} ideas, fully plant-based{f' and ready in {mins} minutes' if mins else ''}, "
+             f"One of our favorite {p0} ideas, fully plant-based{f' and ready in {mins} minutes' if mins else ''}, "
              f"made with everyday ingredients. Pin it to your {p1} board for busy weeks. {cta} Save it for later.")
         if len(d) < 250:
             d = d.replace(" Save it for later.", " It keeps well, so leftovers make an easy next-day meal. Save it for later.")
@@ -623,6 +628,9 @@ def fit(text, sizes):
 def mid_kicker(r):
     """Small caps line above the dish name on band-mid pins; numbers only from the recipe's own data."""
     f = facts(r)
+    if DRINK_RX.search(r["title"]):
+        m = f.get("total_minutes", "")
+        return f"Vegan · Dairy-free · {m} min" if m.isdigit() and int(m) <= 30 else "Vegan · Dairy-free"
     if r["feed"] == "desserts" or DESSERT_RX.search(r["title"]):
         return "Vegan · No eggs · No dairy"
     if "protein_g_per_serving" in f:
@@ -665,6 +673,8 @@ def pin_html(design, photo_uri, v, r, acc, soft, photo2_uri=None):
         osh = (v.get("overlay_short") or v["overlay_title"]).strip()
         ts = fit(osh, [(12, 108), (16, 100), (20, 92), (26, 84)])
         p2 = photo2_uri or photo_uri
+        if acc in ("#2B2620", "#D9822B"):  # charcoal rules read heavy, saffron clashes: use the brand terracotta on this design
+            acc = "#B5653F"
         css = (f".p1{{position:absolute;left:0;right:0;top:0;height:600px;background:url('{photo_uri}') center 42%/cover}}"
                f".p2{{position:absolute;left:0;right:0;bottom:0;height:600px;background:url('{p2}') center {'50%' if photo2_uri else '88%'}/cover}}"
                ".mid{position:absolute;left:0;right:0;top:600px;height:300px;background:#FBF7F1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 60px}"
