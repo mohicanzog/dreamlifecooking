@@ -39,6 +39,8 @@ SEASON = {12: ["cozy", "soup", "stew", "chili", "hot chocolate", "gingerbread", 
           9: ["apple", "pumpkin", "soup", "meal prep", "chili"], 10: ["pumpkin", "apple", "soup", "stew", "chili", "cozy"],
           11: ["pumpkin", "thanksgiving", "pie", "soup", "stew", "casserole", "cozy"]}
 BANNED = re.compile(r"weight[- ]?loss|lose weight|detox|cleanse|burn(s|ing)? fat|fat[- ]burn|immun|\bcur(e|es|ing)\b|\bheal(s|ing)?\b|anti-?inflam|skinny|guilt[- ]free|\bslim(ming)?\b|flat belly|low[- ]?cal|christmas", re.I)
+# same words replan.py holds back until next season: pins for 26 Dec onward must not use them
+HOLIDAY = re.compile(r"christmas|holiday|gingerbread|peppermint|thanksgiving|candy cane|yule|festive|eggnog|new year'?s eve", re.I)
 NONVEGAN = re.compile(r"\b(chicken|beef|pork|bacon|fish|salmon|tuna|shrimp|egg|eggs|honey|(?<!peanut )(?<!almond )(?<!cocoa )(?<!apple )butter(?!nut| beans| bean)|cheddar|parmesan|feta|yogurt|cream cheese)\b", re.I)
 DESIGNS = {
     "band": "the dish filling most of the frame, appetising texture, gentle steam if warm, "
@@ -140,6 +142,42 @@ def post(url, body, headers, timeout=240):
         return json.load(r)
 
 
+def holiday_off(day):
+    return bool(day) and ((day.month == 12 and day.day >= 26) or day.month <= 10)
+
+
+def reset_slugs(site=None):
+    """Dishes a pin may send to /reset-plan/: listed in content/reset_dishes.json AND shown on the page itself (site = live copy)."""
+    p = ROOT / "content" / "reset_dishes.json"
+    if not p.exists():
+        return set()
+    ds = json.load(open(p, encoding="utf-8"))["dishes"]
+    if site is None:
+        return {d["slug"] for d in ds}
+    page = Path(site) / "reset-plan" / "index.html"
+    doc = page.read_text(encoding="utf-8") if page.exists() else ""
+    return {d["slug"] for d in ds if d["slug"] in doc}
+
+
+def cover_file(r):
+    """Cover image of the book / meal plan a paid pin leads to (None for free recipe pins)."""
+    if r["kind"] not in ("book", "plan"):
+        return None
+    name = r.get("book") if r["kind"] == "book" else "reset-plan"
+    return next((c for b in ("build/site", "deploy") for c in [ROOT / b / "img" / name / "cover.jpg"] if c.exists()), None)
+
+
+def apply_image_fixes(site):
+    """21 Dec: content/pin_image_fixes/<name>.jpg = corrected artwork for pins that are planned but not on Pinterest yet
+    (label "In the cookbook", or recipe artwork after a relink). Same file name, so the pin's Media URL keeps working."""
+    n = 0
+    for f in sorted((ROOT / "content" / "pin_image_fixes").glob("*.jpg")):
+        dst = Path(site) / "cp" / f.name
+        if dst.exists() and dst.read_bytes() != f.read_bytes():
+            shutil.copy(f, dst); n += 1
+    print(f"image fixes applied: {n}", flush=True)
+
+
 # ---------------------------------------------------------------- catalog (built locally at every site build)
 def feed_for(title, category):
     t = (title + " " + (category or "")).lower()
@@ -225,6 +263,7 @@ def build_catalog(site):
     st = json.load(open(st_p, encoding="utf-8")) if st_p.exists() else {}
     knobs = {"creatives_per_day": st.get("creatives_per_day", 3), "creatives_variants": st.get("creatives_variants", 2),
              "creatives_cookbook_share": st.get("creatives_cookbook_share", 0.67), "creatives_monthly_cap": st.get("creatives_monthly_cap", 300),
+             "creatives_clicked": st.get("creatives_clicked"),
              "book_weights": st.get("book_weights"), "trend_keywords": st.get("trend_keywords") or [],
              "campaign": st.get("creatives_campaign")}
     cal_p = ROOT / "content" / "calendar.json"
@@ -246,6 +285,11 @@ def build_catalog(site):
 
 
 # ---------------------------------------------------------------- selection
+# Sweet Treats recipes that also have their own free page (added to the book 21 Dec): never a cookbook pick, so their pins use /recipe/<slug>/
+FREE_PAGE_TWINS = {"book:sweet-treats:" + s for s in ("chocolate-dipped-almond-cookies", "chocolate-pecan-turtles", "toffee-carrot-cake",
+                                                      "sticky-toffee-pudding", "silky-chocolate-tart", "creamy-vanilla-slice")}
+
+
 def pick(cat, log_items, day, n_total):
     k = cat["knobs"]
     rng = random.Random(day.isoformat())
@@ -268,35 +312,63 @@ def pick(cat, log_items, day, n_total):
 
     md = day.strftime("%m-%d")
     in_win = lambda r: not r.get("window") or ((r["window"][0] <= md <= r["window"][1]) if r["window"][0] <= r["window"][1] else (md >= r["window"][0] or md <= r["window"][1]))  # seasonal books (e.g. Valentine's 01-01..02-14)
-    pool = [r for r in cat["recipes"] if r["id"] not in recent and not NONVEGAN.search(re.sub(r"(vegan|plant-based|dairy-free) \w+( \w+)?", "", r["title"], flags=re.I)) and in_win(r)]
+    slug_of = lambda r: r["link"].split("?")[0].rstrip("/").split("/")[-1]
+    clk = k.get("creatives_clicked") or {}
+    hold = set(clk.get("hold") or [])
+    ok = lambda r: not NONVEGAN.search(re.sub(r"(vegan|plant-based|dairy-free) \w+( \w+)?", "", r["title"], flags=re.I)) and in_win(r) and slug_of(r) not in hold
+    day_ids = {x["recipe_id"] for x in log_items if (x.get("day") or x["date"][:10]) == day.isoformat()}  # a day being topped up
+    chosen = []
+    # 21 Dec (funnel diagnosis): slot 1 = a dish people already click, on its own /recipe/ page (least recently used first)
+    clicked = {}
+    for r in cat["recipes"]:
+        if r["kind"] == "blog" and slug_of(r) in (clk.get("slugs") or []):
+            clicked[slug_of(r)] = r
+    if clk.get("start", "9999") <= day.isoformat() <= clk.get("end", "0000") and n_total and not day_ids & {r["id"] for r in clicked.values()}:
+        last = {}
+        for x in log_items:
+            last[x["recipe_id"]] = max(last.get(x["recipe_id"], ""), x.get("day") or x["date"][:10])
+        gap = (day - dt.timedelta(days=int(clk.get("min_gap_days", 7)))).isoformat()
+        cands = [clicked[s] for s in clk["slugs"] if s in clicked and last.get(clicked[s]["id"], "") <= gap]
+        if cands:
+            r = min(cands, key=lambda r: last.get(r["id"], ""))  # min() keeps the list order for dishes never used
+            t = re.sub(r"\s*\([^)]*\)", lambda m: "" if HOLIDAY.search(m.group(0)) else m.group(0), r["title"]) if holiday_off(day) else r["title"]
+            chosen.append(dict(r, title=t))
+    pool = [r for r in cat["recipes"] if r["id"] not in recent and r["id"] not in FREE_PAGE_TWINS and r["id"] not in {c["id"] for c in chosen} and ok(r)
+            and slug_of(r) not in clicked and not (holiday_off(day) and HOLIDAY.search(r["title"]))]
     books = sorted({r["book"] for r in pool if r["kind"] == "book"})
     bw = k.get("book_weights") or {}
-    n_book = round(n_total * k.get("creatives_cookbook_share", 0.67))
-    chosen = []
-    for _ in range(n_book):
+    # share of recipes that lead to a paid page, spread evenly over days (0.17 x 2 recipes = one every 3rd day)
+    per_day = n_total * float(k.get("creatives_cookbook_share", 0.17))
+    n_book = int((day.toordinal() + 1) * per_day) - int(day.toordinal() * per_day)
+    if any(i.startswith("book:") for i in day_ids):
+        n_book = 0
+    paid = []
+    for _ in range(min(n_book, n_total - len(chosen))):
         if not books:
             break
         seas = {r["book"] for r in pool if r.get("window")}
         b = rng.choices(books, weights=[max(float(bw.get(x, 1)), 0.05) * (3 if x in seas else 1) for x in books])[0]
         if len(books) > 1:
             books.remove(b)  # different book for each cookbook pin of the day
-        cands = [r for r in pool if r.get("book") == b and r not in chosen]
+        cands = [r for r in pool if r.get("book") == b and r not in paid]
         if cands:
-            chosen.append(rng.choices(cands, weights=[weight(r) for r in cands])[0])
+            paid.append(rng.choices(cands, weights=[weight(r) for r in cands])[0])
     camp = k.get("campaign") or {}
     if camp and camp.get("start", "9999") <= day.isoformat() <= camp.get("end", "0000"):
-        # January push: swap cookbook picks for recipes inside the 31-Day Reset and link them to the meal plan
-        plan_pool = [r for r in pool if r.get("in_plan") and r not in chosen]
-        n_plan = round(len(chosen) * float(camp.get("share", 0.5)))
-        if not n_plan and chosen and float(camp.get("share", 0.5)) > 0 and day.toordinal() % 2 == 0:
+        # January push: swap cookbook picks for dishes shown on the 31-Day Reset page and link them to the meal plan
+        allowed = set(k.get("reset_slugs") or [])
+        plan_pool = [r for r in pool if r.get("in_plan") and r["id"].split(":")[-1] in allowed and r not in paid]
+        n_plan = round(len(paid) * float(camp.get("share", 0.5)))
+        if not n_plan and paid and float(camp.get("share", 0.5)) > 0 and day.toordinal() % 2 == 0:
             n_plan = 1  # few recipes a day (3-5 variants each since 20 Dec): alternate days instead of rounding to 0
-        for i in [j for j in range(len(chosen)) if not chosen[j].get("window")][:n_plan]:  # never swap out seasonal-book picks
+        for i in [j for j in range(len(paid)) if not paid[j].get("window")][:n_plan]:  # never swap out seasonal-book picks
             if not plan_pool:
                 break
             r = rng.choices(plan_pool, weights=[weight(x) for x in plan_pool])[0]
             plan_pool.remove(r)
-            chosen[i] = dict(r, kind="plan", accent="#8C5A2B", soft="#F0E2D2", book_title="The 31-Day Plant-Based Reset",
-                             link=f"https://{SITE}/reset-plan/?utm_source=pinterest&utm_medium=social&utm_campaign=reset-plan&utm_content={r['id'].split(':')[-1]}-fresh")
+            paid[i] = dict(r, kind="plan", accent="#8C5A2B", soft="#F0E2D2", book_title="The 31-Day Plant-Based Reset",
+                           link=f"https://{SITE}/reset-plan/?utm_source=pinterest&utm_medium=social&utm_campaign=reset-plan&utm_content={r['id'].split(':')[-1]}-fresh")
+    chosen += paid
     blog = [r for r in pool if r["kind"] == "blog"]
     while len(chosen) < n_total and blog:
         r = rng.choices(blog, weights=[weight(r) for r in blog])[0]
@@ -382,7 +454,7 @@ def copy_prompt(r, n, day, brief):
                "'plant-based reset'. Never mention weight loss, detox, diets or body goals. End with a natural variant of "
                "'This recipe is part of The 31-Day Plant-Based Reset, a month of vegan meals planned for you with weekly shopping lists.'")
     else:
-        cta = (f"cookbook pin: end with a natural variant of 'Find this recipe and {int(r['n_recipes']) - 1} more in {r['book_title']}.'"
+        cta = (f"cookbook pin (the recipe is in one of our cookbooks, not on a free page; say so plainly): end with a natural variant of 'Find this recipe and {int(r['n_recipes']) - 1} more in the cookbook {r['book_title']}.' and use the word cookbook"
                if r["kind"] == "book" else "recipe-page pin: end with a natural variant of 'Get the full recipe on Dream Life Cooking.'")
     return f"""You write Pinterest pin copy for @dreamlifecooking. Follow this brief exactly:
 ---
@@ -395,13 +467,13 @@ Category: {r.get('category') or ''}  Search keyword: {r.get('keyword') or ''}
 Key ingredients: {'; '.join(r.get('ingredients') or [])}
 Facts you may use (the ONLY numbers allowed anywhere): {json.dumps(facts(r))}
 Link type: {cta}
-{"This recipe is from our Valentine's dessert cookbook: use Valentine's / Galentine's / date-night angles in the copy. " if r.get("window") else ""}The recipe is 100% vegan. Never mention Christmas.
+{"This recipe is from our Valentine's dessert cookbook: use Valentine's / Galentine's / date-night angles in the copy. " if r.get("window") else ""}The recipe is 100% vegan. Never mention Christmas.{" The holidays are over when this pin runs: never use the words holiday, festive, gingerbread, peppermint, yule, Thanksgiving or New Year's Eve." if holiday_off(day) else ""}
 Title endings already used recently (do NOT reuse these): {'; '.join(sorted(set(RECENT_ANGLES))[:40]) or 'none'}
 DESCRIPTION RULES (these replace the description rules in the brief): 250-450 characters, natural sentences, not stuffed, no hashtags.
 1) Start with the dish name. 2) Work in 2-3 of these search phrases word for word, naturally: {'; '.join(search_phrases(r))}.
 3) Say what makes it good (texture, flavour, key ingredients, time or make-ahead). 4) End with the call to action for the link type above, optionally followed by "Save it for later."
 Never claim health effects, weight loss, detox or body results. {"Only say high-protein if it fits (it does for this recipe)." if protein_ok(r) else "Do NOT say high-protein or protein-packed (no protein data for this recipe)."}
-Write {n} DIFFERENT variants, each with a different angle (e.g. cozy/comfort, quick/weeknight, meal-prep/high-protein, holiday hosting) and a different title pattern.
+Write {n} DIFFERENT variants, each with a different angle (e.g. cozy/comfort, quick/weeknight, meal-prep, {"having friends over" if holiday_off(day) else "holiday hosting"}) and a different title pattern.
 Each variant also needs on-image text for the pin graphic:
 - title: START with the dish name / the phrase people search (keyword-first), then the hook; never start with a number or time (write "Skillet Lasagna (55 Minutes)", not "55-Minute Skillet Lasagna"); under 100 characters
 - description: add information the title doesn't have (texture, key ingredients, timing, make-ahead), then the soft CTA
@@ -441,7 +513,7 @@ def angle(t):
 RECENT_ANGLES = []  # filled by run(): title endings used in the last 14 days
 
 
-def check(v, r, taken):
+def check(v, r, taken, day=None):
     """Return list of problems with a copy variant (empty = OK)."""
     p = []
     t, d = v.get("title", "").strip(), v.get("description", "").strip()
@@ -452,6 +524,9 @@ def check(v, r, taken):
     if "#" in d: p.append("hashtags in description")
     if len(set(m.group(0).lower() for m in PHRASE_RX.finditer(d))) < 2: p.append("description needs 2+ search phrases")
     if not CTA_RX.search(d[-160:]): p.append("description must end with the call to action")
+    if r["kind"] == "book" and not re.search(r"cookbook", d, re.I): p.append("description must say the recipe is in the cookbook")
+    if r["kind"] == "plan" and not re.search(r"31-day", d, re.I): p.append("description must say it is in the 31-day meal plan")
+    if holiday_off(day) and HOLIDAY.search(" ".join(str(v.get(x) or "") for x in ("title", "description", "overlay_title", "overlay_benefit", "overlay_hook", "overlay_short"))): p.append("holiday word after 25 Dec")
     if PROTEIN_RX.search(t + " " + d + " " + ot + " " + oh) and not protein_ok(r): p.append("high-protein claim without protein data")
     osh = v.get("overlay_short", "").strip()
     if osh and (len(osh) > 26 or len(osh.split()) > 4 or emoji_count(osh)): p.append("overlay_short too long")
@@ -483,7 +558,7 @@ def template_copy(r, n, day):
     season = "Winter" if day.month in (12, 1, 2) else ("Spring" if day.month in (3, 4, 5) else ("Summer" if day.month in (6, 7, 8) else "Fall"))
     meal = {"desserts": "Dessert", "breakfast": "Breakfast", "dinners": "Dinner"}.get(r["feed"], "Meal")
     ings = ", ".join(i.split(",")[0] for i in (r.get("ingredients") or [])[:3]).lower()
-    cta = {"book": f"Find this recipe and {int(r.get('n_recipes') or 1) - 1} more in {r.get('book_title')}.",
+    cta = {"book": f"Find this recipe and {int(r.get('n_recipes') or 1) - 1} more in the cookbook {r.get('book_title')}.",
            "plan": "It's one of the recipes in The 31-Day Plant-Based Reset meal plan."}.get(r["kind"], "Get the full recipe on Dream Life Cooking.")
     tag = "#" + re.sub(r"[^A-Za-z0-9]", "", dish.title())
     opts = [
@@ -521,7 +596,7 @@ def make_copy(r, n, day, cat, keys, taken):
                 time.sleep(4)
                 continue
             for v in vs:
-                probs = check(v, r, taken | {norm(g["title"]) for g in good})
+                probs = check(v, r, taken | {norm(g["title"]) for g in good}, day)
                 if probs:
                     notes.append(f"rejected '{v.get('title', '')[:50]}': {', '.join(sorted(set(probs)))}")
                 else:
@@ -534,7 +609,7 @@ def make_copy(r, n, day, cat, keys, taken):
             return good, "llm", notes
     vs = []
     for v in template_copy(r, n, day):
-        probs = check(v, r, taken)
+        probs = check(v, r, taken, day)
         if probs:
             notes.append(f"template rejected '{v['title'][:50]}': {', '.join(sorted(set(probs)))}")
         else:
@@ -642,6 +717,18 @@ def mid_kicker(r):
     return "Vegan · Dairy-free · Easy"
 
 
+def paid_tag(r, pos):
+    """Label on every pin that leads to a paid page: small cover + "In the cookbook" (21 Dec: the pin says what the tap opens)."""
+    if r["kind"] not in ("book", "plan"):
+        return "", ""
+    cov = cover_file(r)
+    top, name = ("In the cookbook", r.get("book_title", "")) if r["kind"] == "book" else ("In the meal plan", "31-Day Plant-Based Reset")
+    css = (f".bt{{position:absolute;{pos};z-index:3;display:flex;align-items:center;gap:20px;background:#FBF7F1;color:#2B2620;border-radius:16px;padding:14px 28px 14px 14px;box-shadow:0 14px 36px -12px rgba(0,0,0,.55);text-align:left;white-space:nowrap}}"
+           ".bt img{width:84px;height:109px;object-fit:cover;border-radius:5px;box-shadow:0 6px 14px -6px rgba(0,0,0,.5)}.bt b{display:block;font:800 32px/1.15 D}.bt span{display:block;margin-top:5px;font:600 22px/1.2 D;color:#5F564C}")
+    img = f"<img src='{cov.as_uri()}'>" if cov else ""
+    return css, f"<div class='bt'>{img}<div><b>{top}</b><span>{e(name)}</span></div></div>"
+
+
 def pin_html(design, photo_uri, v, r, acc, soft, photo2_uri=None):
     fd = fonts_dir().as_uri()
     ot, oh = e(v["overlay_title"]), e(v["overlay_hook"])
@@ -658,8 +745,8 @@ def pin_html(design, photo_uri, v, r, acc, soft, photo2_uri=None):
     base += (f".cue{{position:absolute;right:40px;top:40px;background:#2B2620;color:#fff;font:800 30px D;padding:18px 30px;border-radius:99px;box-shadow:0 12px 30px -10px rgba(0,0,0,.45);z-index:3}}")
     if design == "cover":  # cookbook / meal-plan pins: photo + the book cover mockup (MOVE 4c)
         ts = fit(v["overlay_title"], [(14, 112), (20, 100), (26, 88), (32, 78), (40, 68)])
-        cov = ROOT / "build" / "site" / "img" / (r.get("book") if r["kind"] == "book" else "reset-plan") / "cover.jpg"
-        covimg = f"<img class='bk' src='{cov.as_uri()}'>" if cov.exists() else ""
+        cov = cover_file(r)
+        covimg = f"<img class='bk' src='{cov.as_uri()}'>" if cov else ""
         css = (f".ph{{position:absolute;left:0;right:0;top:0;height:960px;background:url('{photo_uri}') center/cover}}"
                f".band{{position:absolute;left:0;right:0;bottom:0;height:540px;background:{soft};padding:70px 400px 90px 60px;display:flex;flex-direction:column;justify-content:center}}"
                f".hook{{font:800 24px D;letter-spacing:.18em;text-transform:uppercase;color:{acc};margin-bottom:18px}}"
@@ -667,11 +754,11 @@ def pin_html(design, photo_uri, v, r, acc, soft, photo2_uri=None):
                f".from{{margin-top:24px;font:700 26px D;color:{acc}}}"
                ".bk{position:absolute;right:46px;bottom:120px;width:330px;transform:rotate(4deg);border-radius:8px;box-shadow:0 34px 70px -24px rgba(0,0,0,.55)}"
                f".url{{color:{acc};opacity:.85}}")
-        frm = f"From {e(r.get('book_title', ''))}" if r.get("book_title") else ""
+        frm = f"{'In the cookbook' if r['kind'] == 'book' else 'In the meal plan'}: {e(r.get('book_title', ''))}" if r.get("book_title") else ""
         body = f"<div class='ph'></div><div class='band'><div class='hook'>{oh}</div><h1>{ot}</h1><div class='from'>{frm}</div></div>{covimg}<div class='url'>{SITE}</div>"
     elif design == "band-mid":  # 20 Dec: photo / centred text band / photo (adapted from the competitor's best savers, our own styling)
         osh = (v.get("overlay_short") or v["overlay_title"]).strip()
-        ts = fit(osh, [(12, 108), (16, 100), (20, 92), (26, 84)])
+        ts = fit(osh, [(12, 108), (16, 96), (20, 80), (26, 62), (40, 42)])  # one line only: two lines ran into the band's rules
         p2 = photo2_uri or photo_uri
         if acc in ("#2B2620", "#D9822B"):  # charcoal rules read heavy, saffron clashes: use the brand terracotta on this design
             acc = "#B5653F"
@@ -680,11 +767,13 @@ def pin_html(design, photo_uri, v, r, acc, soft, photo2_uri=None):
                ".mid{position:absolute;left:0;right:0;top:600px;height:300px;background:#FBF7F1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 60px}"
                f".mid:before,.mid:after{{content:'';position:absolute;left:40px;right:40px;height:2px;background:{acc}}}.mid:before{{top:22px}}.mid:after{{bottom:22px}}"
                f".kick{{font:800 24px D;letter-spacing:.2em;text-transform:uppercase;color:{acc};margin-bottom:16px}}"
-               f"h1{{font-size:{ts}px;line-height:1;color:#2B2620;max-width:880px}}"
+               f"h1{{font-size:{ts}px;line-height:1;color:#2B2620;white-space:nowrap}}"
                f".mu{{margin-top:18px;font:700 19px D;letter-spacing:.24em;text-transform:uppercase;color:#6E655B}}"
                ".cue{top:auto;bottom:40px}")
+        tcss, tag = paid_tag(r, "right:40px;bottom:40px")
+        css += tcss
         body = (f"<div class='p1'></div><div class='p2'></div><div class='mid'><div class='kick'>{e(mid_kicker(r))}</div>"
-                f"<h1>{e(osh)}</h1><div class='mu'>{SITE}</div></div>{cue}")
+                f"<h1>{e(osh)}</h1><div class='mu'>{SITE}</div></div>{cue}{tag}")
     elif design == "band":
         ts = fit(v["overlay_title"], [(14, 118), (20, 104), (26, 92), (32, 80), (40, 70)])
         css = (f".ph{{position:absolute;left:0;right:0;top:0;height:1010px;background:url('{photo_uri}') center/cover}}"
@@ -693,7 +782,9 @@ def pin_html(design, photo_uri, v, r, acc, soft, photo2_uri=None):
                f"h1{{font-size:{ts}px;line-height:.98;color:#fff}}.url{{color:rgba(255,255,255,.78)}}"
                f".st{{position:absolute;top:46px;right:46px;width:150px;height:150px;border-radius:50%;background:#FBF7F1;color:{acc};display:flex;flex-direction:column;align-items:center;justify-content:center;transform:rotate(8deg);box-shadow:0 12px 30px -10px rgba(0,0,0,.4)}}"
                ".st b{font:700 58px/1 F}.st span{font:800 17px D;letter-spacing:.14em;text-transform:uppercase}")
-        body = f"<div class='ph'></div>{sticker if not cue else ''}{cue}<div class='band'><div class='hook'>{oh}</div><h1>{ot}</h1></div><div class='url'>{SITE}</div>"
+        tcss, tag = paid_tag(r, "left:40px;top:40px")
+        css += tcss
+        body = f"<div class='ph'></div>{sticker if not cue else ''}{cue}{tag}<div class='band'><div class='hook'>{oh}</div><h1>{ot}</h1></div><div class='url'>{SITE}</div>"
     elif design == "overlay":
         ts = fit(v["overlay_title"], [(14, 128), (20, 112), (26, 98), (32, 86), (40, 74)])
         css = (f".ph{{position:absolute;inset:0;background:url('{photo_uri}') center/cover}}"
@@ -703,8 +794,10 @@ def pin_html(design, photo_uri, v, r, acc, soft, photo2_uri=None):
                f"h1{{font-size:{ts}px;line-height:.97;text-shadow:0 4px 30px rgba(0,0,0,.35)}}"
                f".cta{{position:absolute;left:50%;bottom:74px;transform:translateX(-50%);background:#FBF7F1;color:{acc};font:800 30px D;padding:24px 46px;border-radius:99px;white-space:nowrap;box-shadow:0 16px 40px -12px rgba(0,0,0,.5)}}"
                ".url{color:rgba(255,255,255,.9);bottom:28px;text-shadow:0 2px 10px rgba(0,0,0,.6)}")
-        cta = {"book": "Get the recipe in the book →", "plan": "Get the 31-day meal plan →"}.get(r["kind"], "Get the full recipe →")
-        body = f"<div class='ph'></div><div class='sh'></div><div class='top'><div class='hook'>{oh}</div><h1>{ot}</h1></div><div class='cta'>{cta}</div><div class='url'>{SITE}</div>"
+        tcss, tag = paid_tag(r, "left:50%;bottom:74px;transform:translateX(-50%)")  # paid pins: the label replaces the button
+        css += tcss
+        cta = tag or "<div class='cta'>Get the full recipe →</div>"
+        body = f"<div class='ph'></div><div class='sh'></div><div class='top'><div class='hook'>{oh}</div><h1>{ot}</h1></div>{cta}<div class='url'>{SITE}</div>"
     else:  # poster
         ts = fit(v["overlay_title"], [(14, 124), (20, 110), (26, 98), (32, 88), (40, 78)])
         css = (f"body{{background:{soft}}}.top{{position:absolute;left:60px;right:60px;top:0;height:400px;padding-top:10px;text-align:center;display:flex;flex-direction:column;justify-content:center}}"
@@ -714,7 +807,9 @@ def pin_html(design, photo_uri, v, r, acc, soft, photo2_uri=None):
                f".st{{position:absolute;left:34px;bottom:960px;width:160px;height:160px;border-radius:50%;background:{acc};color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;transform:rotate(-9deg);box-shadow:0 12px 30px -10px rgba(0,0,0,.4);z-index:2}}"
                ".st b{font:700 62px/1 F}.st span{font:800 17px D;letter-spacing:.14em;text-transform:uppercase}"
                f".url{{color:{acc};opacity:.8}}.cue{{top:auto;bottom:130px;right:96px}}")
-        body = f"<div class='top'><div class='hook'>{oh}</div><h1>{ot}</h1></div><div class='ph'></div>{sticker}{cue}<div class='url'>{SITE}</div>"
+        tcss, tag = paid_tag(r, "right:96px;bottom:130px")
+        css += tcss
+        body = f"<div class='top'><div class='hook'>{oh}</div><h1>{ot}</h1></div><div class='ph'></div>{sticker}{cue}{tag}<div class='url'>{SITE}</div>"
     return f"<!doctype html><html><head><meta charset='utf-8'><style>{base}{css}</style></head><body>{body}</body></html>"
 
 
@@ -825,8 +920,10 @@ def run(site, day, force=False, dry=False, provider=None):
     st_p = ROOT / "content" / "optimizer_state.json"  # local knobs win over the (possibly older) deployed catalog
     if st_p.exists():
         st = json.load(open(st_p, encoding="utf-8"))
-        k.update({x: st[x] for x in ("creatives_per_day", "creatives_variants", "creatives_cookbook_share", "creatives_monthly_cap") if x in st})
+        k.update({x: st[x] for x in ("creatives_per_day", "creatives_variants", "creatives_cookbook_share", "creatives_monthly_cap", "creatives_clicked") if x in st})
         cat = dict(cat, knobs=k)
+    k["reset_slugs"] = sorted(reset_slugs(site))  # dishes the live /reset-plan/ page really shows
+    cat = dict(cat, knobs=k)
     global _THEMES
     _THEMES = k.get("themes") or []
     month = day.strftime("%Y-%m")
@@ -955,6 +1052,8 @@ if __name__ == "__main__":
         site = Path(val("--site", ".")).resolve()
         NO_SRC[0] = "--no-src" in a
         made = 0
+        if "--dry" not in a:
+            apply_image_fixes(site)
         try:
             for i in range(int(val("--days", 1))):  # --days 7 = make the next 7 days ahead (weekly batch); skips days already done
                 made += run(site, day + dt.timedelta(days=i), force="--force" in a, dry="--dry" in a, provider=val("--provider")) or 0

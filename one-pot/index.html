@@ -44,7 +44,7 @@
 <div class="card-b"><h3><a href="../bean-book/">The Bean Book</a></h3><p>30 cozy vegan bean recipes</p>
 <div class="row"><span class="price">$12</span><a href="https://payhip.com/b/MW2qA" class="btn sm payhip-buy-button" data-theme="none" data-product="MW2qA" data-goatcounter-click="buy-bean-book" data-goatcounter-title="Buy click: bean-book">Buy now</a></div></div></article><article class="card">
 <a href="../sweet-treats/" class="cover book3d"><img src="../img/sweet-treats/cover.jpg" alt="Vegan Sweet Treats cookbook cover" loading="lazy" width="600" height="776"></a>
-<div class="card-b"><h3><a href="../sweet-treats/">Vegan Sweet Treats</a></h3><p>25 dairy-free desserts &amp; cozy drinks</p>
+<div class="card-b"><h3><a href="../sweet-treats/">Vegan Sweet Treats</a></h3><p>31 dairy-free desserts &amp; cozy drinks</p>
 <div class="row"><span class="price">$9</span><a href="https://payhip.com/b/2DWHe" class="btn sm payhip-buy-button" data-theme="none" data-product="2DWHe" data-goatcounter-click="buy-sweet-treats" data-goatcounter-title="Buy click: sweet-treats">Buy now</a></div></div></article></div></div></section>
 <div class="sticky-buy"><span><b>Cozy One-Pot Vegan Dinners</b> · $12</span><a href="https://payhip.com/b/0mPsE" class="btn sm payhip-buy-button" data-theme="none" data-product="0mPsE" data-goatcounter-click="buy-one-pot" data-goatcounter-title="Buy click: one-pot">Buy now</a></div>
 <footer class="foot"><div class="wrap">
@@ -77,9 +77,9 @@ window.addEventListener('scroll',onScroll,{passive:true});window.addEventListene
 <script>document.addEventListener('submit',function(ev){var f=ev.target;if(!f.classList||!f.classList.contains('ml-form'))return;ev.preventDefault();
 if(f.website&&f.website.value)return;var b=f.querySelector('button');if(b){b.disabled=true;b.textContent='Sending…';}
 fetch(f.action,{method:'POST',body:new FormData(f)}).then(function(r){return r.json()}).then(function(j){if(!j||!j.success)throw 0;
-var d=document.createElement('p');d.className='ml-ok';d.textContent='Check your inbox \u2014 your 5 bean dinners are on the way \ud83d\udc8c (look in Promotions if you don\u2019t see it)';f.replaceWith(d);
+var d=document.createElement('p');d.className='ml-ok';d.textContent='Check your inbox \u2014 your '+(f.getAttribute('data-gift')||'5 bean dinners')+' are on the way \ud83d\udc8c (look in Promotions if you don\u2019t see it)';f.replaceWith(d);
 if(window.dlcEvent)dlcEvent('signup-'+(f.getAttribute('data-page-type')||'page'),'Signup: '+(f.getAttribute('data-page-type')||'page'));})
-.catch(function(){if(b){b.disabled=false;b.textContent='Send me the 5 bean dinners';}if(window.dlcEvent)dlcEvent('signup-fail-'+(f.getAttribute('data-page-type')||'page'),'Signup failed: '+(f.getAttribute('data-page-type')||'page'));var p=f.querySelector('.ml-err');if(!p){p=document.createElement('p');p.className='ml-err';f.appendChild(p);}
-p.innerHTML='Something went wrong \u2014 try again, or <a href="https://payhip.com/b/NRhd9">get the free PDF here</a>.';});},true);</script>
+.catch(function(){if(b){b.disabled=false;b.textContent=f.getAttribute('data-button')||'Send me the 5 bean dinners';}if(window.dlcEvent)dlcEvent('signup-fail-'+(f.getAttribute('data-page-type')||'page'),'Signup failed: '+(f.getAttribute('data-page-type')||'page'));var p=f.querySelector('.ml-err');if(!p){p=document.createElement('p');p.className='ml-err';f.appendChild(p);}
+p.innerHTML='Something went wrong \u2014 try again, or <a href="'+(f.getAttribute('data-fallback')||'https://payhip.com/b/NRhd9')+'">get the free PDF here</a>.';});},true);</script>
 <script>document.documentElement.classList.add('js');const io=new IntersectionObserver(es=>es.forEach(x=>{if(x.isIntersecting){x.target.classList.add('in');io.unobserve(x.target)}}),{threshold:.12});document.querySelectorAll('.sec h2,.card,.peek img,.feats>div,.bb,.phone-sec .phone,.proof-g>div,.rcard').forEach(el=>{el.classList.add('rv');io.observe(el)});</script>
 </body></html>

@@ -20,11 +20,11 @@
 <h1>Cozy, high-protein comfort food <i>from beans, lentils &amp; tofu.</i></h1>
 <p class="lead">Beautiful, photo-filled vegan cookbooks for real weeknights. Everyday ingredients, clear steps, and original recipes.</p>
 <div class="ctas"><a href="#books" class="btn">Shop the cookbooks</a><a href="bundle/" class="btn ghost">4 books + meal plan · $39</a></div>
-<ul class="ticks"><li>130 original recipes</li><li>A photo for every dish</li><li>PDF for phone, tablet &amp; print</li></ul></div>
+<ul class="ticks"><li>136 original recipes</li><li>A photo for every dish</li><li>PDF for phone, tablet &amp; print</li></ul></div>
 <div><div class="hero-grid"><a href="bean-book/" class="book3d"><img src="img/bean-book/cover.jpg" alt="The Bean Book cover" width="600" height="776"></a><a href="one-pot/" class="book3d"><img src="img/one-pot/cover.jpg" alt="Cozy One-Pot Vegan Dinners cover" width="600" height="776"></a><a href="sweet-treats/" class="book3d"><img src="img/sweet-treats/cover.jpg" alt="Vegan Sweet Treats cover" width="600" height="776"></a><a href="protein/" class="book3d"><img src="img/protein/cover.jpg" alt="High-Protein Plant Kitchen cover" width="600" height="776"></a></div></div></div></section>
 <section class="proof"><div class="wrap proof-g">
 <div><b>Since 2020</b><span>sharing cozy vegan recipes on Pinterest</span></div>
-<div><b>130</b><span>original recipes in our cookbooks</span></div>
+<div><b>136</b><span>original recipes in our cookbooks</span></div>
 <div><b>100%</b><span>plant-based: no dairy, eggs or honey</span></div>
 <div><b>Instant</b><span>PDF download, yours to keep</span></div></div></section>
 <a class="trend" href="bean-book/"><div class="wrap">Beans are Pinterest's food of 2027 ✦ <u>The Bean Book</u>: 30 cozy ways to cook them</div></a>
@@ -41,7 +41,7 @@
 <div class="card-b"><h3><a href="one-pot/">Cozy One-Pot Vegan Dinners</a></h3><p>25 comforting plant-based dinners</p>
 <div class="row"><span class="price">$12</span><a href="https://payhip.com/b/0mPsE" class="btn sm payhip-buy-button" data-theme="none" data-product="0mPsE" data-goatcounter-click="buy-one-pot" data-goatcounter-title="Buy click: one-pot">Buy now</a></div></div></article><article class="card">
 <a href="sweet-treats/" class="cover book3d"><img src="img/sweet-treats/cover.jpg" alt="Vegan Sweet Treats cookbook cover" loading="lazy" width="600" height="776"></a>
-<div class="card-b"><h3><a href="sweet-treats/">Vegan Sweet Treats</a></h3><p>25 dairy-free desserts &amp; cozy drinks</p>
+<div class="card-b"><h3><a href="sweet-treats/">Vegan Sweet Treats</a></h3><p>31 dairy-free desserts &amp; cozy drinks</p>
 <div class="row"><span class="price">$9</span><a href="https://payhip.com/b/2DWHe" class="btn sm payhip-buy-button" data-theme="none" data-product="2DWHe" data-goatcounter-click="buy-sweet-treats" data-goatcounter-title="Buy click: sweet-treats">Buy now</a></div></div></article><article class="card">
 <a href="protein/" class="cover book3d"><img src="img/protein/cover.jpg" alt="High-Protein Plant Kitchen cookbook cover" loading="lazy" width="600" height="776"></a>
 <div class="card-b"><h3><a href="protein/">High-Protein Plant Kitchen</a></h3><p>25 high-protein vegan recipes</p>
@@ -49,7 +49,7 @@
 <section class="bundle-band"><div class="wrap bb">
 <div class="fan"><img src="img/bean-book/cover.jpg" alt="The Bean Book cover" width="600" height="776" loading="lazy"><img src="img/one-pot/cover.jpg" alt="Cozy One-Pot Vegan Dinners cover" width="600" height="776" loading="lazy"><img src="img/sweet-treats/cover.jpg" alt="Vegan Sweet Treats cover" width="600" height="776" loading="lazy"><img src="img/protein/cover.jpg" alt="High-Protein Plant Kitchen cover" width="600" height="776" loading="lazy"><img src="img/reset-plan/cover.jpg" alt="The 31-Day Plant-Based Reset cover" width="600" height="776" loading="lazy"></div>
 <div><p class="eyebrow">Best value</p><h2>The Whole Kitchen</h2>
-<p>The 4 everyday cookbooks plus the 31-Day Plant-Based Reset meal plan: 5 PDFs, 105 cookbook recipes, one download.</p>
+<p>The 4 everyday cookbooks plus the 31-Day Plant-Based Reset meal plan: 5 PDFs, 111 cookbook recipes, one download.</p>
 <div class="row"><span class="price big">$39</span><s>$60</s><span class="save">Save $21</span></div>
 <a href="https://payhip.com/b/Bh2rR" class="btn payhip-buy-button" data-theme="none" data-product="Bh2rR" data-goatcounter-click="buy-bundle" data-goatcounter-title="Buy click: bundle">Get the bundle</a> <a href="bundle/" class="link">What's included →</a></div></div></section>
 <section class="sec"><div class="wrap"><h2>Take a peek inside</h2><p class="sec-sub">Full-page photos, tidy recipe pages, and a little cue at every step.</p>
@@ -97,9 +97,9 @@ window.addEventListener('scroll',onScroll,{passive:true});window.addEventListene
 <script>document.addEventListener('submit',function(ev){var f=ev.target;if(!f.classList||!f.classList.contains('ml-form'))return;ev.preventDefault();
 if(f.website&&f.website.value)return;var b=f.querySelector('button');if(b){b.disabled=true;b.textContent='Sending…';}
 fetch(f.action,{method:'POST',body:new FormData(f)}).then(function(r){return r.json()}).then(function(j){if(!j||!j.success)throw 0;
-var d=document.createElement('p');d.className='ml-ok';d.textContent='Check your inbox \u2014 your 5 bean dinners are on the way \ud83d\udc8c (look in Promotions if you don\u2019t see it)';f.replaceWith(d);
+var d=document.createElement('p');d.className='ml-ok';d.textContent='Check your inbox \u2014 your '+(f.getAttribute('data-gift')||'5 bean dinners')+' are on the way \ud83d\udc8c (look in Promotions if you don\u2019t see it)';f.replaceWith(d);
 if(window.dlcEvent)dlcEvent('signup-'+(f.getAttribute('data-page-type')||'page'),'Signup: '+(f.getAttribute('data-page-type')||'page'));})
-.catch(function(){if(b){b.disabled=false;b.textContent='Send me the 5 bean dinners';}if(window.dlcEvent)dlcEvent('signup-fail-'+(f.getAttribute('data-page-type')||'page'),'Signup failed: '+(f.getAttribute('data-page-type')||'page'));var p=f.querySelector('.ml-err');if(!p){p=document.createElement('p');p.className='ml-err';f.appendChild(p);}
-p.innerHTML='Something went wrong \u2014 try again, or <a href="https://payhip.com/b/NRhd9">get the free PDF here</a>.';});},true);</script>
+.catch(function(){if(b){b.disabled=false;b.textContent=f.getAttribute('data-button')||'Send me the 5 bean dinners';}if(window.dlcEvent)dlcEvent('signup-fail-'+(f.getAttribute('data-page-type')||'page'),'Signup failed: '+(f.getAttribute('data-page-type')||'page'));var p=f.querySelector('.ml-err');if(!p){p=document.createElement('p');p.className='ml-err';f.appendChild(p);}
+p.innerHTML='Something went wrong \u2014 try again, or <a href="'+(f.getAttribute('data-fallback')||'https://payhip.com/b/NRhd9')+'">get the free PDF here</a>.';});},true);</script>
 <script>document.documentElement.classList.add('js');const io=new IntersectionObserver(es=>es.forEach(x=>{if(x.isIntersecting){x.target.classList.add('in');io.unobserve(x.target)}}),{threshold:.12});document.querySelectorAll('.sec h2,.card,.peek img,.feats>div,.bb,.phone-sec .phone,.proof-g>div,.rcard').forEach(el=>{el.classList.add('rv');io.observe(el)});</script>
 </body></html>

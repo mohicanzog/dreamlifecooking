@@ -45,9 +45,9 @@ window.addEventListener('scroll',onScroll,{passive:true});window.addEventListene
 <script>document.addEventListener('submit',function(ev){var f=ev.target;if(!f.classList||!f.classList.contains('ml-form'))return;ev.preventDefault();
 if(f.website&&f.website.value)return;var b=f.querySelector('button');if(b){b.disabled=true;b.textContent='Sending…';}
 fetch(f.action,{method:'POST',body:new FormData(f)}).then(function(r){return r.json()}).then(function(j){if(!j||!j.success)throw 0;
-var d=document.createElement('p');d.className='ml-ok';d.textContent='Check your inbox \u2014 your 5 bean dinners are on the way \ud83d\udc8c (look in Promotions if you don\u2019t see it)';f.replaceWith(d);
+var d=document.createElement('p');d.className='ml-ok';d.textContent='Check your inbox \u2014 your '+(f.getAttribute('data-gift')||'5 bean dinners')+' are on the way \ud83d\udc8c (look in Promotions if you don\u2019t see it)';f.replaceWith(d);
 if(window.dlcEvent)dlcEvent('signup-'+(f.getAttribute('data-page-type')||'page'),'Signup: '+(f.getAttribute('data-page-type')||'page'));})
-.catch(function(){if(b){b.disabled=false;b.textContent='Send me the 5 bean dinners';}if(window.dlcEvent)dlcEvent('signup-fail-'+(f.getAttribute('data-page-type')||'page'),'Signup failed: '+(f.getAttribute('data-page-type')||'page'));var p=f.querySelector('.ml-err');if(!p){p=document.createElement('p');p.className='ml-err';f.appendChild(p);}
-p.innerHTML='Something went wrong \u2014 try again, or <a href="https://payhip.com/b/NRhd9">get the free PDF here</a>.';});},true);</script>
+.catch(function(){if(b){b.disabled=false;b.textContent=f.getAttribute('data-button')||'Send me the 5 bean dinners';}if(window.dlcEvent)dlcEvent('signup-fail-'+(f.getAttribute('data-page-type')||'page'),'Signup failed: '+(f.getAttribute('data-page-type')||'page'));var p=f.querySelector('.ml-err');if(!p){p=document.createElement('p');p.className='ml-err';f.appendChild(p);}
+p.innerHTML='Something went wrong \u2014 try again, or <a href="'+(f.getAttribute('data-fallback')||'https://payhip.com/b/NRhd9')+'">get the free PDF here</a>.';});},true);</script>
 <script>document.documentElement.classList.add('js');const io=new IntersectionObserver(es=>es.forEach(x=>{if(x.isIntersecting){x.target.classList.add('in');io.unobserve(x.target)}}),{threshold:.12});document.querySelectorAll('.sec h2,.card,.peek img,.feats>div,.bb,.phone-sec .phone,.proof-g>div,.rcard').forEach(el=>{el.classList.add('rv');io.observe(el)});</script>
 </body></html>
