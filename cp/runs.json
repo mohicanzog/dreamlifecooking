@@ -318,5 +318,53 @@
    "llm"
   ],
   "notes": []
+ },
+ {
+  "date": "2026-12-28T10:00:00Z",
+  "made_at": "2026-12-23T00:48:54Z",
+  "made": 8,
+  "failed": [],
+  "models": [
+   "codex-gpt-image-2"
+  ],
+  "copy": [
+   "llm"
+  ],
+  "notes": [
+   "blog:414: rejected 'Vegan Chocolate Peanut Butter Bars – The Secret to': non-vegan word",
+   "blog:112: rejected 'Creamy Lemon Cheesecake Jars Without Cream Cheese': non-vegan word"
+  ]
+ },
+ {
+  "date": "2026-12-29T10:00:00Z",
+  "made_at": "2026-12-23T00:53:47Z",
+  "made": 8,
+  "failed": [],
+  "models": [
+   "codex-gpt-image-2"
+  ],
+  "copy": [
+   "llm"
+  ],
+  "notes": []
+ },
+ {
+  "date": "2026-12-30T10:00:00Z",
+  "made_at": "2026-12-23T00:58:53Z",
+  "made": 8,
+  "failed": [],
+  "models": [
+   "codex-gpt-image-2"
+  ],
+  "copy": [
+   "llm"
+  ],
+  "notes": [
+   "blog:417: rejected 'Vegan Carrot Cake with Toffee Sauce (Dairy-Free, E': non-vegan word",
+   "blog:417: rejected 'Vegan Toffee Carrot Cake – A Gooey Twist on Classi': non-vegan word",
+   "blog:417: rejected 'Sticky Toffee Carrot Cake – Cozy Winter Baking wit': duplicate title",
+   "blog:417: rejected 'Vegan Carrot Cake with Toffee Sauce (Dairy-Free, E': non-vegan word",
+   "blog:417: rejected 'Vegan Toffee Carrot Cake – A Sticky Twist on Class': non-vegan word"
+  ]
  }
 ]
