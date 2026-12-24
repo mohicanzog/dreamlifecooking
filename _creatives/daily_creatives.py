@@ -16,7 +16,7 @@ Flags: --date YYYY-MM-DD, --force (run again on a day that already ran), --dry (
 Guardrails: vegan-only prompts, no health claims, numbers only from the recipe's own data, no duplicate titles,
 monthly image cap, never touches prices/products.
 """
-import base64, datetime as dt, html, json, os, random, re, shutil, subprocess, sys, tempfile, time, unicodedata
+import base64, csv, datetime as dt, html, json, os, random, re, shutil, subprocess, sys, tempfile, time, unicodedata
 import urllib.error, urllib.request
 from pathlib import Path
 
@@ -31,17 +31,19 @@ FEED_BOARDS = {"desserts": "Vegan Dessert Delights", "breakfast": "Healthy Vegan
 PALETTE = [("#C2412D", "#F6DDD3"), ("#B23A62", "#F6DCE5"), ("#1E6E74", "#D3E9EA"), ("#4E6B2A", "#E2EBD3"),
            ("#D9822B", "#FBE6CC"), ("#8C5A2B", "#F0E2D2"), ("#2B2620", "#EDE3D3")]
 SEASON = {12: ["cozy", "soup", "stew", "chili", "hot chocolate", "gingerbread", "peppermint", "holiday", "cookie", "oat", "latte", "pie"],
-          1: ["meal prep", "high-protein", "protein", "soup", "lentil", "chickpea", "bean", "bowl", "oat", "one-pot", "curry"],
+          1: ["meal prep", "overnight", "chia", "mousse", "pudding", " dip", "hummus", "protein", "soup", "stew", "lentil", "bean", "one-pot", "curry"],
           2: ["chocolate", "valentine", "heart", "brownie", "pasta", "curry", "cozy", "soup"],
           3: ["spring", "bowl", "salad", "lemon", "green", "pasta", "protein"], 4: ["spring", "bowl", "salad", "lemon", "easter", "carrot"],
           5: ["salad", "bowl", "taco", "lemon", "strawberry"], 6: ["salad", "smoothie", "grill", "taco", "berry"],
           7: ["no-bake", "smoothie", "salad", "frozen", "berry"], 8: ["salad", "zucchini", "tomato", "no-bake", "peach"],
           9: ["apple", "pumpkin", "soup", "meal prep", "chili"], 10: ["pumpkin", "apple", "soup", "stew", "chili", "cozy"],
           11: ["pumpkin", "thanksgiving", "pie", "soup", "stew", "casserole", "cozy"]}
-BANNED = re.compile(r"weight[- ]?loss|lose weight|detox|cleanse|burn(s|ing)? fat|fat[- ]burn|immun|\bcur(e|es|ing)\b|\bheal(s|ing)?\b|anti-?inflam|skinny|guilt[- ]free|\bslim(ming)?\b|flat belly|low[- ]?cal|christmas", re.I)
+BANNED = re.compile(r"weight[- ]?loss|lose weight|detox|cleanse|burn(s|ing)? fat|fat[- ]burn|immun|\bcur(e|es|ing)\b|\bheal(s|ing)?\b|anti-?inflam|skinny|guilt[- ]free|\bslim(ming)?\b|flat belly|low[- ]?cal|zero[- ]calorie|\bgut\b|\btonic\b|antioxidant|christmas", re.I)
 # same words replan.py holds back until next season: pins for 26 Dec onward must not use them
 HOLIDAY = re.compile(r"christmas|holiday|gingerbread|peppermint|thanksgiving|candy cane|yule|festive|eggnog|new year'?s eve", re.I)
 NONVEGAN = re.compile(r"\b(chicken|beef|pork|bacon|fish|salmon|tuna|shrimp|egg|eggs|honey|(?<!peanut )(?<!almond )(?<!cocoa )(?<!apple )butter(?!nut| beans| bean)|cheddar|parmesan|feta|yogurt|cream cheese)\b", re.I)
+# filler endings that say nothing about the dish (23 Dec: past winners are a dish plus one plain modifier)
+FILLER = re.compile(r"\bfor (your|busy|snowy|cold|a cozy)\b|january meal plan|lovers who", re.I)
 DESIGNS = {
     "band": "the dish filling most of the frame, appetising texture, gentle steam if warm, "
             "on a linen or wooden table with one or two fresh garnish ingredients nearby.",
@@ -54,6 +56,9 @@ DESIGNS = {
              "from the recipe nearby, inviting home-cooked cookbook look.",
     # 20 Dec (competitor teardown, 04_thumbnails.md): text band across the middle; the photo shows above AND below it
     "band-mid": "the food fills the frame edge to edge, natural home-cooked styling, one or two real ingredients from the recipe nearby.",
+    # 23 Dec: modelled on last winter's best clickers: two photos, huge dish name on a clean card in the middle, small foot line
+    "stack": "the finished dish centred in the frame, filling about 80% of the width, with calm space above and below it, "
+             "so a horizontal strip through the middle still shows the whole dish; natural home-cooked styling.",
 }
 # Since 20 Dec the camera angle comes from SHOTS (a different shot per variant of the same recipe, so the 3-5 pins of a
 # recipe are never near-duplicates); DESIGNS then only sets the scene/backdrop. Variant 1 is always a reveal (inside/macro).
@@ -70,7 +75,7 @@ SHOT_TAG = {"hero": "H", "inside": "I", "macro": "M", "overhead": "O", "lifestyl
 LIGHT = {"B": " Light: bright, airy, high-key daylight from a large window at the side, pale stone, white marble or natural linen surface, "
               "warm whites, calm soft colours, one accent colour coming from the food itself; no dark wood, no bold coloured backdrop.",
          "W": " Light: warm, cozy natural light, rich appetising colour."}
-FRESH_DESIGNS = ("band-mid", "band", "overlay", "poster", "cover")  # the order matters for regexes (band-mid before band)
+FRESH_DESIGNS = ("band-mid", "band", "overlay", "poster", "cover", "stack")  # the order matters for regexes (band-mid before band)
 COLOUR_NAMES = {"#C2412D": "terracotta red", "#B23A62": "raspberry pink", "#1E6E74": "deep teal", "#4E6B2A": "olive green",
                 "#D9822B": "warm saffron orange", "#8C5A2B": "caramel brown", "#2B2620": "charcoal"}
 PHOTO_STYLE = (" Photorealistic editorial food photography, appetising, premium cookbook quality. The food is 100% vegan "
@@ -82,6 +87,47 @@ PHOTO_STYLE = (" Photorealistic editorial food photography, appetising, premium 
 def norm(t):
     t = unicodedata.normalize("NFKD", t or "").encode("ascii", "ignore").decode().lower()
     return " ".join(re.findall(r"[a-z0-9]+", t))
+
+
+def tkey(t):
+    """Same 40-character title key as schedule_sync.key(): two pins with one key can't be told apart on Pinterest's list."""
+    return re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFKD", t or "").encode("ascii", "ignore").decode().lower())[:40]
+
+
+def nonvegan(s):
+    """A bare animal word in s (None if fine). 'peanut butter', 'egg-free', 'soy yogurt', 'vegan cream cheese' are fine."""
+    s = re.sub(r"\b(peanut|almond|cashew|cookie|apple|cocoa|nut|pecan)[- ]butter\b", "", s or "", flags=re.I)
+    s = re.sub(r"\b(soy|coconut|oat|almond|cashew|vegan|plant-based|dairy-free)[- ](greek-style )?(yogurt|butter|cream cheese)\b", "", s, flags=re.I)
+    s = re.sub(r"(vegan|plant-based|dairy-free|egg-free|no) \w+( \w+)?", "", s, flags=re.I)
+    return NONVEGAN.search(re.sub(r"\b(egg|dairy|butter|honey)[- ]free\b", "", s, flags=re.I))
+
+
+def safe_title(t):
+    """Old recipe titles carry diet words ('(Low-Cal & ...)'): never pass them on to copy or artwork."""
+    t = re.sub(r"\s*\([^)]*\)", lambda m: "" if BANNED.search(m.group(0)) else m.group(0), t)
+    t = re.sub(r"\s+for weight[- ]?loss\b|\b(low[- ]?cal(orie)?|zero[- ]calorie)\b[ ,&]*", "", t, flags=re.I)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def planned_titles():
+    """Every title already in the plan (local runs only; the files don't exist in the GitHub Action)."""
+    out = []
+    p = ROOT / "content" / "csv_rows.json"
+    if p.exists():
+        out += [r.get("Title", "") for r in json.load(open(p, encoding="utf-8"))]
+    p = ROOT / "content" / "video_pins.json"
+    if p.exists():
+        out += [v.get("title", "") for v in json.load(open(p, encoding="utf-8"))["videos"]]
+    p = ROOT / "content" / "native_pin_queue.json"
+    if p.exists():
+        out += [x.get("title", "") for x in json.load(open(p, encoding="utf-8"))]
+    for f in sorted((ROOT / "build" / "pins").glob("bulk_upload_*.csv")):
+        with open(f, encoding="utf-8", newline="") as fh:
+            out += [r.get("Title", "") for r in csv.DictReader(fh)]
+    return [x for x in out if x]
+
+
+PLANNED_KEYS = set()  # tkey() of every planned title, filled by run()
 
 
 def similar(a, b):
@@ -182,6 +228,8 @@ def apply_image_fixes(site):
 def feed_for(title, category):
     t = (title + " " + (category or "")).lower()
     c = (category or "").lower()
+    if re.search(r"\bchia\b|overnight oats|baked oats|\boatmeal\b(?!.*(cookie|bar))", t) and not re.search(r"valentine|dessert", title.lower()):
+        return "breakfast"  # 23 Dec: these went to the dessert board
     if c in ("dessert", "desserts") or re.search(r"cake|cookie|brownie|pie\b|crumble|pudding|mousse|cheesecake|fudge|truffle|sorbet|ice cream|bark|latte|cocoa|hot chocolate", t):
         return "desserts"
     if c == "breakfast" or re.search(r"\boat|chia|pancake|muffin|smoothie|parfait|granola|toast|breakfast|waffle", t):
@@ -233,7 +281,7 @@ def build_catalog(site):
         mins = re.findall(r"\d+", str(r.get("total") or ""))
         photo = next(iter(sorted((ROOT / "content" / "old_blog_img").glob(f"{i}.*"))), None)
         recipes.append({"id": f"blog:{i}", "kind": "blog", "title": title, "sub": "", "category": r.get("category") or "",
-                        "minutes": mins[0] if mins and "H" not in str(r.get("total")) else None, "protein_g": None, "serves": None,
+                        "minutes": mins[0] if mins and "H" not in str(r.get("total")) else None, "prep": r.get("prep"), "protein_g": None, "serves": None,
                         "keyword": ", ".join(r.get("keywords") or [])[:80] if isinstance(r.get("keywords"), list) else str(r.get("keywords") or "")[:80],
                         "ingredients": [str(x)[:70] for x in (r.get("ingredients") or [])[:10]],
                         "feed": feed_for(title, r.get("category")), "accent": None, "soft": None,
@@ -255,15 +303,11 @@ def build_catalog(site):
     for p in list((ROOT / "content").glob("pin_copy_*.json")) + [ROOT / "site_src" / "_feeds" / "schedule.json", ROOT / "build" / "pins" / "queue.json"]:
         if p.exists():
             walk(json.load(open(p, encoding="utf-8")))
-    for r in recipes:
-        titles.add(norm(r["title"]))
-    for r in blog:
-        titles.add(norm(r["title"]))
     st_p = ROOT / "content" / "optimizer_state.json"
     st = json.load(open(st_p, encoding="utf-8")) if st_p.exists() else {}
     knobs = {"creatives_per_day": st.get("creatives_per_day", 3), "creatives_variants": st.get("creatives_variants", 2),
              "creatives_cookbook_share": st.get("creatives_cookbook_share", 0.67), "creatives_monthly_cap": st.get("creatives_monthly_cap", 300),
-             "creatives_clicked": st.get("creatives_clicked"),
+             "creatives_clicked": st.get("creatives_clicked"), "topic_boost": st.get("topic_boost"),
              "book_weights": st.get("book_weights"), "trend_keywords": st.get("trend_keywords") or [],
              "campaign": st.get("creatives_campaign")}
     cal_p = ROOT / "content" / "calendar.json"
@@ -308,6 +352,9 @@ def pick(cat, log_items, day, n_total):
             w *= 3
         if any(s in t for s in season):
             w *= 2
+        for rx, m in (k.get("topic_boost") or {}).items():  # 23 Dec: lifetime clicks per pin by topic (first match only)
+            if re.search(rx, r["title"], re.I):
+                w *= float(m); break
         return w / (1 + count.get(r["id"], 0))
 
     md = day.strftime("%m-%d")
@@ -315,7 +362,9 @@ def pick(cat, log_items, day, n_total):
     slug_of = lambda r: r["link"].split("?")[0].rstrip("/").split("/")[-1]
     clk = k.get("creatives_clicked") or {}
     hold = set(clk.get("hold") or [])
-    ok = lambda r: not NONVEGAN.search(re.sub(r"(vegan|plant-based|dairy-free) \w+( \w+)?", "", r["title"], flags=re.I)) and in_win(r) and slug_of(r) not in hold
+    # a dish whose own name is a diet or health word ("Detox Juice", "Gut Tonic") can't be named on a pin: never pick it
+    ok = lambda r: ((r["kind"] == "blog" or not nonvegan(r["title"])) and in_win(r) and slug_of(r) not in hold
+                    and not BANNED.search(safe_title(r["title"]).replace("Christmas", "")))
     day_ids = {x["recipe_id"] for x in log_items if (x.get("day") or x["date"][:10]) == day.isoformat()}  # a day being topped up
     chosen = []
     # 21 Dec (funnel diagnosis): slot 1 = a dish people already click, on its own /recipe/ page (least recently used first)
@@ -323,7 +372,8 @@ def pick(cat, log_items, day, n_total):
     for r in cat["recipes"]:
         if r["kind"] == "blog" and slug_of(r) in (clk.get("slugs") or []):
             clicked[slug_of(r)] = r
-    if clk.get("start", "9999") <= day.isoformat() <= clk.get("end", "0000") and n_total and not day_ids & {r["id"] for r in clicked.values()}:
+    clk_on = clk.get("start", "9999") <= day.isoformat() <= clk.get("end", "0000")
+    if clk_on and n_total and not day_ids & {r["id"] for r in clicked.values()}:
         last = {}
         for x in log_items:
             last[x["recipe_id"]] = max(last.get(x["recipe_id"], ""), x.get("day") or x["date"][:10])
@@ -334,7 +384,7 @@ def pick(cat, log_items, day, n_total):
             t = re.sub(r"\s*\([^)]*\)", lambda m: "" if HOLIDAY.search(m.group(0)) else m.group(0), r["title"]) if holiday_off(day) else r["title"]
             chosen.append(dict(r, title=t))
     pool = [r for r in cat["recipes"] if r["id"] not in recent and r["id"] not in FREE_PAGE_TWINS and r["id"] not in {c["id"] for c in chosen} and ok(r)
-            and slug_of(r) not in clicked and not (holiday_off(day) and HOLIDAY.search(r["title"]))]
+            and not (clk_on and slug_of(r) in clicked) and not (holiday_off(day) and HOLIDAY.search(r["title"]))]
     books = sorted({r["book"] for r in pool if r["kind"] == "book"})
     bw = k.get("book_weights") or {}
     # share of recipes that lead to a paid page, spread evenly over days (0.17 x 2 recipes = one every 3rd day)
@@ -374,15 +424,19 @@ def pick(cat, log_items, day, n_total):
         r = rng.choices(blog, weights=[weight(r) for r in blog])[0]
         blog.remove(r)
         chosen.append(r)
-    return chosen
+    return [dict(r, title=safe_title(r["title"])) for r in chosen]
 
 
 # ---------------------------------------------------------------- copy (LLM, validated) + template fallback
 def facts(r):
     f = {}
-    if r.get("minutes"): f["total_minutes"] = str(r["minutes"])
+    m = str(r.get("minutes") or "")  # "485 minutes" (chill time) is no selling point: over 90 min only the prep time is offered
+    if m.isdigit() and int(m) <= 90: f["total_minutes"] = m
+    elif r.get("prep"): f["prep_minutes"] = str(r["prep"])
     if r.get("protein_g") and str(r["protein_g"]).isdigit() and int(r["protein_g"]) >= 15: f["protein_g_per_serving"] = str(r["protein_g"])
     if r.get("serves"): f["serves"] = str(r["serves"])
+    n = re.search(r"\b(\d)[- ]ingredient", r["title"], re.I)
+    if n and int(n.group(1)) == len(r.get("ingredients") or []): f["ingredients"] = n.group(1)
     if r["kind"] == "plan":
         f["days_in_meal_plan"] = "31"
     if r["kind"] == "book":
@@ -404,7 +458,7 @@ def season_hint(day):
             2: "February: Valentine's, cozy late winter"}.get(m, f"month {m}: use seasonal angles that fit the dish")
 
 
-DESSERT_RX = re.compile(r"cake|cookie|brownie|\bpie\b|tart|crumble|pudding|mousse|cheesecake|fudge|truffle|sorbet|ice cream|bark|bars?\b|slice|turtles|dessert|sweet", re.I)
+DESSERT_RX = re.compile(r"cake|cookie|brownie|\bpie\b|tart|crumble|pudding|mousse|cheesecake|fudge|truffle|sorbet|ice cream|bark|bars?\b|slice|turtles|dessert|sweet(?! potato| \+| &)", re.I)
 ONEPOT_RX = re.compile(r"one[- ]pot|one[- ]pan|skillet|sheet[- ]pan|soup|stew|chili|curry|dal\b|stroganoff|risotto", re.I)
 PROTEIN_RX = re.compile(r"high[- ]protein", re.I)
 DRINK_RX = re.compile(r"latte|cocoa|hot chocolate|smoothie|\bchai\b|\btea\b|milkshake|lemonade|coffee|eggnog", re.I)
@@ -427,10 +481,10 @@ def search_phrases(r):
     if DRINK_RX.search(r["title"]):
         ph = ["vegan drink recipe", "dairy-free latte" if re.search(r"latte|coffee|chai", r["title"], re.I) else "dairy-free drinks",
               "cozy winter drinks" if r.get("feed") != "breakfast" and DRINK_HOT.search(r["title"]) else "easy vegan recipes", "oat milk recipes"]
+    elif (r["feed"] == "breakfast" or re.search(r"chia|overnight oats|baked oats|breakfast|pancake|granola", r["title"], re.I)) and not re.search(r"dessert", r["title"], re.I):
+        ph = ["vegan breakfast ideas", "easy vegan breakfast", "meal prep breakfast", "dairy-free breakfast"]
     elif r["feed"] == "desserts" or DESSERT_RX.search(r["title"]):
         ph = ["vegan dessert recipe", "easy vegan dessert", "dairy-free dessert", "egg-free baking", "vegan baking"]
-    elif r["feed"] == "breakfast":
-        ph = ["vegan breakfast ideas", "easy vegan breakfast", "dairy-free breakfast", "make-ahead breakfast"]
     else:
         ph = ["easy vegan dinner", "easy vegan recipes", "vegan meal prep", "vegan dinner recipes", "dairy-free dinner"]
         if ONEPOT_RX.search(t):
@@ -444,18 +498,18 @@ def search_phrases(r):
 
 PHRASE_RX = re.compile(r"vegan (dinner|dessert|breakfast|lunch|meal prep|baking|drinks?|recipes?)|oat milk|winter drinks|plant-based (dinner|recipes?|meals?)|dairy-free|egg-free|"
                        r"one-pot|meal prep|high-protein|weeknight dinner|comfort food|easy vegan|breakfast ideas|dessert ideas", re.I)
-CTA_RX = re.compile(r"full recipe|get the recipe|find (this|the) recipe|save (this|it)|dream life cooking|31-day|more in ", re.I)
+CTA_RX = re.compile(r"full recipe|get the recipe|find (this|the) recipe|save (this|it)|dream life cooking|31-day|more in |tap for|ingredients and steps", re.I)
 
 
 def copy_prompt(r, n, day, brief):
     if r["kind"] == "plan":
-        cta = ("meal-plan pin (January / Veganuary / New Year reset angle). Work 1-2 of these exact search phrases into the title or description "
+        cta = ("meal-plan pin (January / Veganuary / New Year reset angle). Work 1-2 of these exact search phrases into the description, never the title, "
                "naturally: 'January meal plan', 'Veganuary recipes', 'healthy New Year recipes', 'vegan meal plan', 'meal prep for the week', "
                "'plant-based reset'. Never mention weight loss, detox, diets or body goals. End with a natural variant of "
                "'This recipe is part of The 31-Day Plant-Based Reset, a month of vegan meals planned for you with weekly shopping lists.'")
     else:
         cta = (f"cookbook pin (the recipe is in one of our cookbooks, not on a free page; say so plainly): end with a natural variant of 'Find this recipe and {int(r['n_recipes']) - 1} more in the cookbook {r['book_title']}.' and use the word cookbook"
-               if r["kind"] == "book" else "recipe-page pin: end with a natural variant of 'Get the full recipe on Dream Life Cooking.'")
+               if r["kind"] == "book" else "recipe-page pin: end with one of these, a different one for each variant: 'Get the full recipe on Dream Life Cooking.', 'Full ingredients and steps are on Dream Life Cooking.', 'Tap for the free recipe.'")
     return f"""You write Pinterest pin copy for @dreamlifecooking. Follow this brief exactly:
 ---
 {brief}
@@ -468,17 +522,17 @@ Key ingredients: {'; '.join(r.get('ingredients') or [])}
 Facts you may use (the ONLY numbers allowed anywhere): {json.dumps(facts(r))}
 Link type: {cta}
 {"This recipe is from our Valentine's dessert cookbook: use Valentine's / Galentine's / date-night angles in the copy. " if r.get("window") else ""}The recipe is 100% vegan. Never mention Christmas.{" The holidays are over when this pin runs: never use the words holiday, festive, gingerbread, peppermint, yule, Thanksgiving or New Year's Eve." if holiday_off(day) else ""}
-Title endings already used recently (do NOT reuse these): {'; '.join(sorted(set(RECENT_ANGLES))[:40]) or 'none'}
 DESCRIPTION RULES (these replace the description rules in the brief): 250-450 characters, natural sentences, not stuffed, no hashtags.
-1) Start with the dish name. 2) Work in 2-3 of these search phrases word for word, naturally: {'; '.join(search_phrases(r))}.
+1) Start with the dish name. 2) Work in 2-3 of these search phrases, reworded naturally so it reads like normal speech; never use two phrases in one sentence: {'; '.join(search_phrases(r))}.
 3) Say what makes it good (texture, flavour, key ingredients, time or make-ahead). 4) End with the call to action for the link type above, optionally followed by "Save it for later."
 Never claim health effects, weight loss, detox or body results. {"Only say high-protein if it fits (it does for this recipe)." if protein_ok(r) else "Do NOT say high-protein or protein-packed (no protein data for this recipe)."}
-Write {n} DIFFERENT variants, each with a different angle (e.g. cozy/comfort, quick/weeknight, meal-prep, {"having friends over" if holiday_off(day) else "holiday hosting"}) and a different title pattern.
+Never use bare animal words, even for vegan swaps: write "vegan butter", "soy yogurt" or "vegan cream cheese", not "butter", "yogurt" or "cream cheese".
+Write {n} DIFFERENT variants. Each title targets a different SEARCH for the same dish (e.g. "Vegan Chocolate Tart", "Dairy-Free Chocolate Tart", "Chocolate Tart (No-Bake)"), and each description takes a different angle (texture, key ingredient, make-ahead, serving idea).
 Each variant also needs on-image text for the pin graphic:
-- title: START with the dish name / the phrase people search (keyword-first), then the hook; never start with a number or time (write "Skillet Lasagna (55 Minutes)", not "55-Minute Skillet Lasagna"); under 100 characters
+- title: START with the dish name people search, 3-8 words, 25-60 characters, plus at most ONE short plain modifier or meal type. No mood or occasion filler (busy weeknights, snowy nights, January meal plan). Never start with a number (write "Skillet Lasagna (55 Minutes)", not "55-Minute Skillet Lasagna"). No emoji by default; if one really fits, one at the end
 - description: add information the title doesn't have (texture, key ingredients, timing, make-ahead), then the soft CTA
 - overlay_title: the searchable dish name, short and punchy, max 6 words and 34 characters, no emoji
-- overlay_benefit: a second on-image headline for an A/B test: benefit or curiosity, max 6 words and 34 characters, no emoji, numbers only from the facts (e.g. "The Cozy Dinner You'll Repeat", "Creamy Without Any Cream")
+- overlay_benefit: a second on-image headline for an A/B test: the dish noun plus one plain benefit, max 6 words and 34 characters, no emoji, never a slogan, numbers only from the facts (e.g. "Chocolate Tart, No Oven", "Creamy Dairy-Free Lentil Soup")
 - overlay_hook: a 2-4 word benefit line, max 26 characters, no emoji (e.g. "One-Pot · Weeknight Easy", "Ready in 25 Minutes"); never end on a bare number
 - overlay_short: the dish name in 2-4 words, max 24 characters, no emoji (for a big-type text band, e.g. "Three Bean Chili", "Chocolate Tart")
 - alt: alt text describing the dish photo, max 200 characters
@@ -518,7 +572,7 @@ def check(v, r, taken, day=None):
     p = []
     t, d = v.get("title", "").strip(), v.get("description", "").strip()
     ot, oh = v.get("overlay_title", "").strip(), v.get("overlay_hook", "").strip()
-    if not (10 <= len(t) <= 100): p.append("title length")
+    if not (15 <= len(t) <= 65): p.append("title length (15-65)")
     if emoji_count(t) > 1 or (emoji_count(t) == 1 and emoji_count(t[-3:]) == 0): p.append("emoji")
     if not (250 <= len(d) <= 460): p.append("description length (250-450)")
     if "#" in d: p.append("hashtags in description")
@@ -527,57 +581,62 @@ def check(v, r, taken, day=None):
     if r["kind"] == "book" and not re.search(r"cookbook", d, re.I): p.append("description must say the recipe is in the cookbook")
     if r["kind"] == "plan" and not re.search(r"31-day", d, re.I): p.append("description must say it is in the 31-day meal plan")
     if holiday_off(day) and HOLIDAY.search(" ".join(str(v.get(x) or "") for x in ("title", "description", "overlay_title", "overlay_benefit", "overlay_hook", "overlay_short"))): p.append("holiday word after 25 Dec")
-    if PROTEIN_RX.search(t + " " + d + " " + ot + " " + oh) and not protein_ok(r): p.append("high-protein claim without protein data")
+    ob = v.get("overlay_benefit", "").strip()
+    if PROTEIN_RX.search(" ".join((t, d, ot, oh, ob, str(v.get("overlay_short") or "")))) and not protein_ok(r): p.append("high-protein claim without protein data")
     osh = v.get("overlay_short", "").strip()
     if osh and (len(osh) > 26 or len(osh.split()) > 4 or emoji_count(osh)): p.append("overlay_short too long")
     if not ot or len(ot) > 40 or emoji_count(ot) or len(oh) > 30 or emoji_count(oh): p.append("overlay text")
     if re.search(r"\b[A-Z]{4,}\b", t + " " + ot + " " + oh): p.append("all caps")
-    if re.search(r"\d\s*$", ot) or re.search(r"\d\s*$", oh): p.append("overlay ends on a bare number")
-    ob = v.get("overlay_benefit", "").strip()
+    if any(re.search(r"\d\s*$", x) for x in (ot, oh, ob)): p.append("overlay ends on a bare number")
     if len(ot.split()) > 6 or (ob and (len(ob.split()) > 6 or len(ob) > 40 or emoji_count(ob))): p.append("overlay headline too long")
     dish_words = set(norm(r["title"]).split()) - {"vegan", "easy", "the", "a", "and", "with", "for", "of", "in", "cozy", "high", "protein"}
     if dish_words and not dish_words & set(norm(t).split()[:5]): p.append("title not keyword-first")
     if re.match(r"\s*\d", t): p.append("title starts with a number: put the dish first, time at the end (e.g. 'Skillet Lasagna (55 Minutes)')")
     allowed = set(facts(r).values())
-    for s in (t, d, ot, oh, ob):
+    for s in (t, d, ot, oh, ob, osh):
         if BANNED.search(s): p.append("banned claim")
-        if NONVEGAN.search(re.sub(r"(vegan|plant-based|dairy-free|egg-free|no) \w+( \w+)?", "", s, flags=re.I)): p.append("non-vegan word")
+        if nonvegan(s): p.append("non-vegan word (write vegan butter / soy yogurt / vegan cream cheese)")
         for num in re.findall(r"\d+", re.sub(r"#\w+", "", s)):
             if num not in allowed: p.append(f"number {num} not in facts")
-    ang = angle(t)
-    if ang and sum(1 for x in RECENT_ANGLES if x == ang) >= 1: p.append("repeated title ending")
+    if FILLER.search(t): p.append("filler title ending")
     nt = norm(t)
-    if nt in taken or any(similar(nt, x) for x in taken): p.append("duplicate title")
+    if nt in taken or any(similar(nt, x) for x in taken) or tkey(t) in PLANNED_KEYS: p.append("duplicate title")
     return p
 
 
 def template_copy(r, n, day):
     """Deterministic fallback (no LLM). Uses only real data."""
     dish = re.split(r"\s[(|–-]\s?|\s\(|:", r["title"])[0].strip()
+    dish = re.sub(r"^\d+[- ](ingredient|minute)s?\s+", "", dish, flags=re.I)
     mins = r.get("minutes") if str(r.get("minutes") or "").isdigit() and int(r["minutes"]) <= 60 and not re.search(r"\d", dish) else None
-    season = "Winter" if day.month in (12, 1, 2) else ("Spring" if day.month in (3, 4, 5) else ("Summer" if day.month in (6, 7, 8) else "Fall"))
     meal = {"desserts": "Dessert", "breakfast": "Breakfast", "dinners": "Dinner"}.get(r["feed"], "Meal")
-    ings = ", ".join(i.split(",")[0] for i in (r.get("ingredients") or [])[:3]).lower()
+    plain = lambda i: re.sub(r"^(optional:\s*)?[\d\s./¼½¾⅓⅔⅛–-]*\s*(\([^)]*\)\s*)?((cups?|tbsps?|tsps?|tablespoons?|teaspoons?|oz|ounces?|g|grams?|ml|lbs?|pounds?|cans?|scoops?|cloves?|slices?|blocks?|handfuls?|pinch)\b\.?\s*)?(of\s+)?", "", i.split(",")[0].strip(), flags=re.I)
+    ings = ", ".join(x for x in (re.sub(r"\s*\(.*|\d+\S*\s*", "", plain(i)).strip().lower() for i in (r.get("ingredients") or [])) if x and not nonvegan(x) and x != "salt")
+    ings = ", ".join(ings.split(", ")[:3])
     cta = {"book": f"Find this recipe and {int(r.get('n_recipes') or 1) - 1} more in the cookbook {r.get('book_title')}.",
            "plan": "It's one of the recipes in The 31-Day Plant-Based Reset meal plan."}.get(r["kind"], "Get the full recipe on Dream Life Cooking.")
     tag = "#" + re.sub(r"[^A-Za-z0-9]", "", dish.title())
     opts = [
-        (f"{dish} – Cozy {season} {meal} 🌱", "Cozy " + meal),
-        (f"{dish} ({mins}-Minute Plant-Based {meal})" if mins else f"{dish} (Easy Plant-Based {meal})", f"{mins} Minutes" if mins else "Easy & Plant-Based"),
-        (f"Easy {dish} | Dairy-Free {meal} Idea", "Dairy-Free · Easy"),
+        (dish, "Dairy-Free " + meal),
+        (f"Dairy-Free {dish}" if re.search(r"vegan", dish, re.I) else f"Vegan {dish}", f"{mins} Minutes" if mins else "Easy & Plant-Based"),
+        (f"{dish} (Easy {meal})", "Dairy-Free · Easy"),
+        (f"Homemade {dish}", "Easy & Homemade"),
     ]
     ph = search_phrases(r)
+    short = " ".join(dish.split()[:4])
+    while len(short) > 24 and " " in short:  # drop whole leading words, never cut one
+        short = short.split(" ", 1)[1]
     out = []
     for i in range(n):
         t, hook = opts[i % len(opts)]
         p0, p1 = ph[i % len(ph)], ph[(i + 1) % len(ph)]
         d = (f"{dish}, made with {ings}. {(r.get('sub') or '').rstrip('.') + '. ' if r.get('sub') else ''}"
-             f"One of our favorite {p0} ideas, fully plant-based{f' and ready in {mins} minutes' if mins else ''}, "
+             f"One of our favorite {re.sub(' ideas$', '', p0)} ideas, fully plant-based{f' and ready in {mins} minutes' if mins else ''}, "
              f"made with everyday ingredients. Pin it to your {p1} board for busy weeks. {cta} Save it for later.")
         if len(d) < 250:
             d = d.replace(" Save it for later.", " It keeps well, so leftovers make an easy next-day meal. Save it for later.")
-        out.append({"title": t[:100], "overlay_title": dish[:40], "overlay_hook": hook[:30],
-                    "overlay_short": " ".join(dish.split()[:4])[:24], "description": d[:450],
+        out.append({"title": t[:100], "overlay_title": dish if len(dish) <= 40 and len(dish.split()) <= 6 else short, "overlay_hook": hook[:30],
+                    "overlay_short": short, "description": d[:450],
                     "alt": f"{dish}, vegan, styled food photo"[:200]})
     return out
 
@@ -597,6 +656,8 @@ def make_copy(r, n, day, cat, keys, taken):
                 continue
             for v in vs:
                 probs = check(v, r, taken | {norm(g["title"]) for g in good}, day)
+                if not probs and tkey(v["title"]) in {tkey(g["title"]) for g in good}:
+                    probs = ["duplicate title"]
                 if probs:
                     notes.append(f"rejected '{v.get('title', '')[:50]}': {', '.join(sorted(set(probs)))}")
                 else:
@@ -610,6 +671,8 @@ def make_copy(r, n, day, cat, keys, taken):
     vs = []
     for v in template_copy(r, n, day):
         probs = check(v, r, taken, day)
+        if not probs and tkey(v["title"]) in {tkey(g["title"]) for g in vs}:
+            probs = ["duplicate title"]
         if probs:
             notes.append(f"template rejected '{v['title'][:50]}': {', '.join(sorted(set(probs)))}")
         else:
@@ -618,16 +681,27 @@ def make_copy(r, n, day, cat, keys, taken):
 
 
 # ---------------------------------------------------------------- photos
-def photo_prompt(r, design, colour, shot="hero", light="W"):
+VISIBLE = ("blueberr", "strawberr", "raspberr", "cranberr", "banana", "mango", "lemon", "lime", "orange", "apple", "cherr", "peach", "pecan", "walnut", "pistachio",
+           "chocolate chip", "spinach", "kale", "broccoli", "mushroom", "avocado", "cucumber", "tomato", "chickpea", "lentil", "edamame", "tofu", "corn", "carrot", "sweet potato", "basil")
+
+
+def must_show(r, text):
+    """Recipe ingredients the pin's own words promise ('Blueberry Oatmeal Cookies'): the photo has to show them."""
+    ings = " ".join(r.get("ingredients") or []).lower()
+    return [i.split(",")[0].strip() for i in (r.get("ingredients") or []) if any(w in i.lower() and w in text.lower() for w in VISIBLE)] if ings else []
+
+
+def photo_prompt(r, design, colour, shot="hero", light="W", text=""):
     dish = r["title"]
-    ings = ", ".join(i.split(",")[0] for i in (r.get("ingredients") or [])[:8])
+    ings = ", ".join(i.split(",")[0] for i in (r.get("ingredients") or [])[:10])
+    show = must_show(r, text)
     scene = DESIGNS[design].format(colour_name=COLOUR_NAMES.get(colour, "warm terracotta"), tone="soft pale" if light == "B" else "bold")
     return (f"{dish}. {r.get('sub') or ''} Made with: {ings}. {SHOTS.get(shot, SHOTS['hero'])} Scene: " + scene +
-            LIGHT.get(light, LIGHT["W"]) + PHOTO_STYLE)
+            LIGHT.get(light, LIGHT["W"]) + (f" These ingredients must be clearly visible: {', '.join(show)}." if show else "") + PHOTO_STYLE)
 
 
-def gen_photo(r, design, colour, keys, shot="hero", light="W"):
-    prompt = photo_prompt(r, design, colour, shot, light)
+def gen_photo(r, design, colour, keys, shot="hero", light="W", text=""):
+    prompt = photo_prompt(r, design, colour, shot, light, text)
     errs = []
     if keys.get("PROVIDER") == "codex":
         gen = Path.home() / ".codex" / "generated_images"
@@ -729,6 +803,35 @@ def paid_tag(r, pos):
     return css, f"<div class='bt'>{img}<div><b>{top}</b><span>{e(name)}</span></div></div>"
 
 
+def stack_lines(name, maxw=800, maxh=430, lh=.94, ls=-.02, cap=170):
+    """Biggest size at which the dish name fits in 1-4 lines (real font widths, never cuts a word). -> (px, lines)"""
+    import itertools
+    from PIL import ImageFont
+    f = ImageFont.truetype(str(fonts_dir() / "DMSans.ttf"), 200)
+    f.set_variation_by_axes([40, 900])  # axes: optical size, weight
+    ws = name.upper().split()
+    best = (0, [name.upper()])
+    for k in range(1, min(4, len(ws)) + 1):
+        for cut in itertools.combinations(range(1, len(ws)), k - 1):
+            c = (0,) + cut + (len(ws),)
+            lines = [" ".join(ws[c[i]:c[i + 1]]) for i in range(k)]
+            wide = max(f.getlength(x) + len(x) * ls * 200 for x in lines)
+            px = min(cap, int(maxw / wide * 200), int(maxh / (k * lh)))
+            if px > best[0]:
+                best = (px, lines)
+    return best
+
+
+def fraunces_em(text):
+    """Width of a headline in em (brand serif, weight 650, the h1 letter-spacing)."""
+    from PIL import ImageFont
+    f = ImageFont.truetype(str(fonts_dir() / "Fraunces.ttf"), 200)
+    ax = f.get_variation_axes()
+    name = lambda a: (a["name"].decode() if isinstance(a["name"], bytes) else str(a["name"])).lower()
+    f.set_variation_by_axes([144 if "optical" in name(a) else 650 if "weight" in name(a) else 100 if "soft" in name(a) else a["default"] for a in ax])
+    return f.getlength(text) / 200 - .025 * len(text)
+
+
 def pin_html(design, photo_uri, v, r, acc, soft, photo2_uri=None):
     fd = fonts_dir().as_uri()
     ot, oh = e(v["overlay_title"]), e(v["overlay_hook"])
@@ -737,7 +840,7 @@ def pin_html(design, photo_uri, v, r, acc, soft, photo2_uri=None):
             f"@font-face{{font-family:F;src:url('{fd}/Fraunces-Italic.ttf');font-weight:100 900;font-style:italic}}"
             f"@font-face{{font-family:D;src:url('{fd}/DMSans.ttf');font-weight:100 1000}}"
             "*{margin:0;padding:0;box-sizing:border-box}body{width:1000px;height:1500px;overflow:hidden;font-family:D;color:#2B2620;background:#FBF7F1;position:relative}"
-            "h1{font-family:F;font-weight:650;letter-spacing:-.025em;font-variation-settings:'SOFT' 100,'opsz' 144}"
+            "h1{text-wrap:balance;font-family:F;font-weight:650;letter-spacing:-.025em;font-variation-settings:'SOFT' 100,'opsz' 144}"
             ".url{position:absolute;bottom:24px;left:0;right:0;text-align:center;font:700 21px D;letter-spacing:.22em;text-transform:uppercase}")
     sticker = (f"<div class='st'><b>{e(mins)}</b><span>minutes</span></div>" if mins and str(mins).isdigit() and int(mins) <= 60 else "")
     # click cue on recipe-page pins (MOVE 4c): tells people the full recipe is one tap away
@@ -758,7 +861,7 @@ def pin_html(design, photo_uri, v, r, acc, soft, photo2_uri=None):
         body = f"<div class='ph'></div><div class='band'><div class='hook'>{oh}</div><h1>{ot}</h1><div class='from'>{frm}</div></div>{covimg}<div class='url'>{SITE}</div>"
     elif design == "band-mid":  # 20 Dec: photo / centred text band / photo (adapted from the competitor's best savers, our own styling)
         osh = (v.get("overlay_short") or v["overlay_title"]).strip()
-        ts = fit(osh, [(12, 108), (16, 96), (20, 80), (26, 62), (40, 42)])  # one line only: two lines ran into the band's rules
+        ts = min(120, int(max(1, 880 / max(.1, fraunces_em(osh)))))  # one line only: two lines ran into the band's rules
         p2 = photo2_uri or photo_uri
         if acc in ("#2B2620", "#D9822B"):  # charcoal rules read heavy, saffron clashes: use the brand terracotta on this design
             acc = "#B5653F"
@@ -774,6 +877,20 @@ def pin_html(design, photo_uri, v, r, acc, soft, photo2_uri=None):
         css += tcss
         body = (f"<div class='p1'></div><div class='p2'></div><div class='mid'><div class='kick'>{e(mid_kicker(r))}</div>"
                 f"<h1>{e(osh)}</h1><div class='mu'>{SITE}</div></div>{cue}{tag}")
+    elif design == "stack":  # 23 Dec: two photos (or two crops), huge dish name on a clean card, small foot line; always the dish name
+        px, lines = stack_lines((v.get("overlay_title") or v.get("overlay_short")).strip())
+        foot_c = acc if acc not in ("#2B2620", "#D9822B") else "#C2412D"
+        # the card hides the middle 1/3: push each crop so the dish sits in the part that stays visible
+        low = f"background:url('{photo2_uri}') center 44%/cover" if photo2_uri else f"background:url('{photo_uri}') center 34%/118% auto;transform:scaleX(-1)"
+        css = (f".p1{{position:absolute;left:0;right:0;top:0;height:750px;background:url('{photo_uri}') center 82%/cover}}"
+               f".p2{{position:absolute;left:0;right:0;top:750px;height:750px;{low}}}"
+               ".card{position:absolute;left:50%;top:750px;transform:translate(-50%,-50%);background:#fff;border-radius:30px;padding:34px 56px 38px;text-align:center;z-index:2}"
+               f".card h1{{font:900 {px}px/.94 D;font-variation-settings:'opsz' 40;letter-spacing:-.02em;color:#1F1B17;white-space:nowrap}}"
+               f".foot{{position:absolute;left:50%;bottom:44px;transform:translateX(-50%);z-index:2;background:{foot_c};color:#fff;font:800 34px/1 D;padding:19px 36px;border-radius:99px;white-space:nowrap}}")
+        tcss, tag = paid_tag(r, "left:50%;bottom:44px;transform:translateX(-50%)")
+        css += tcss
+        foot = tag or f"<div class='foot'>Full free recipe at {SITE}</div>"  # paid pins never say "free"
+        body = f"<div class='p1'></div><div class='p2'></div><div class='card'><h1>{'<br>'.join(e(x) for x in lines)}</h1></div>{foot}"
     elif design == "band":
         ts = fit(v["overlay_title"], [(14, 118), (20, 104), (26, 92), (32, 80), (40, 70)])
         css = (f".ph{{position:absolute;left:0;right:0;top:0;height:1010px;background:url('{photo_uri}') center/cover}}"
@@ -871,6 +988,13 @@ def pin_slot(day, num, now):
     return max(t, now).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+GENERIC_WORDS = set("vegan easy the a and with for of in cozy high protein creamy soft chewy rich hot meal prep friendly breakfast dinner homemade classic hearty".split())
+
+
+def names_dish(line, r):
+    return bool(set(norm(line).split()) & (set(norm(r["title"]).split()) - GENERIC_WORDS))
+
+
 NO_SRC = [False]  # --no-src: scratch/dry runs don't write content/creatives_src (the video pins read real runs from there)
 
 
@@ -878,6 +1002,7 @@ def variant_plan(r, n, day, ri):
     """(design, shot, light, headline) for each of a recipe's n variants (20 Dec, competitor teardown).
     - shots are all different; variant 1 (2nd pin) is always the reveal: inside bite or macro
     - band-mid is in every recipe's set from 3 variants up (3rd A/B arm, headline C), never on variant 1
+    - recipe pages with 4+ variants: the 4th is a "stack" (dish name, headline A), so 1 fresh recipe pin in 4 tests that design
     - light alternates bright/warm so ~half of new photos are bright (-lB)."""
     rng = random.Random(day.toordinal() * 31 + ri)
     first = rng.choice(["hero", "overhead"])
@@ -888,11 +1013,13 @@ def variant_plan(r, n, day, ri):
     rng.shuffle(pool)
     designs = []
     for vi in range(n):
-        if vi == 2 or (n == 2 and vi == 0 and (day.toordinal() + ri) % 3 == 0):
+        if r["kind"] == "blog" and n >= 4 and vi == 3:
+            designs.append("stack")
+        elif vi == 2 or (n == 2 and vi == 0 and (day.toordinal() + ri) % 3 == 0):
             designs.append("band-mid")
         else:
-            designs.append(pool[len([d for d in designs if d != "band-mid"]) % len(pool)])
-    heads = ["C" if d == "band-mid" else None for d in designs]
+            designs.append(pool[len([d for d in designs if d not in ("band-mid", "stack")]) % len(pool)])
+    heads = ["C" if d == "band-mid" else "A" if d == "stack" else None for d in designs]
     ab = (day.toordinal() + ri) % 2  # alternate who starts, so A and B get the same share over time
     k = 0
     for vi in range(n):
@@ -920,10 +1047,13 @@ def run(site, day, force=False, dry=False, provider=None):
     st_p = ROOT / "content" / "optimizer_state.json"  # local knobs win over the (possibly older) deployed catalog
     if st_p.exists():
         st = json.load(open(st_p, encoding="utf-8"))
-        k.update({x: st[x] for x in ("creatives_per_day", "creatives_variants", "creatives_cookbook_share", "creatives_monthly_cap", "creatives_clicked") if x in st})
+        k.update({x: st[x] for x in ("creatives_per_day", "creatives_variants", "creatives_cookbook_share", "creatives_monthly_cap", "creatives_clicked", "topic_boost") if x in st})
         cat = dict(cat, knobs=k)
     k["reset_slugs"] = sorted(reset_slugs(site))  # dishes the live /reset-plan/ page really shows
     cat = dict(cat, knobs=k)
+    brief_p = ROOT / "content" / "PIN_COPY_BRIEF.md"  # same for the copy brief
+    if brief_p.exists():
+        cat = dict(cat, brief=brief_p.read_text(encoding="utf-8"))
     global _THEMES
     _THEMES = k.get("themes") or []
     month = day.strftime("%Y-%m")
@@ -942,7 +1072,10 @@ def run(site, day, force=False, dry=False, provider=None):
         n_rec = min(n_rec, max(1, (target - have) // n_var))
     if not (keys.get("PROVIDER") or keys.get("GEMINI_API_KEY") or keys.get("OPENAI_API_KEY")) and not dry:
         print("No GEMINI_API_KEY / OPENAI_API_KEY: nothing generated"); return
-    taken = set(cat["titles"]) | {norm(x["title"]) for x in items}
+    planned = planned_titles()
+    PLANNED_KEYS.update(tkey(x) for x in planned)
+    # the plain dish name is allowed (a recipe page title is not a pin title); older catalogs still list the page titles
+    taken = (set(cat["titles"]) - {norm(r["title"]) for r in cat["recipes"]}) | {norm(x["title"]) for x in items} | {norm(x) for x in planned}
     cut14 = (day - dt.timedelta(days=14)).isoformat()
     RECENT_ANGLES[:] = [angle(x["title"]) for x in items if (x.get("day") or x["date"][:10]) >= cut14]
     chosen = pick(cat, items, day, n_rec)
@@ -965,9 +1098,9 @@ def run(site, day, force=False, dry=False, provider=None):
             photos = {}  # vi -> prepared photo uri (band-mid reuses the reveal shot of the same recipe for its lower half)
             for vi, (v, (design, shot_k, light, hl)) in enumerate(zip(vs, plan_v)):
                 # headline arms: A = dish name, B = benefit/curiosity line, C = band-mid text band (short dish name, big serif)
-                if hl == "B":
-                    if v.get("overlay_benefit"):
-                        v = dict(v, overlay_title=v["overlay_benefit"])
+                if hl == "B":  # the pin must still name the dish: the benefit line shares a dish word, and the small line is the dish name
+                    if v.get("overlay_benefit") and names_dish(v["overlay_benefit"], r):
+                        v = dict(v, overlay_title=v["overlay_benefit"], overlay_hook=(v.get("overlay_short") or v["overlay_title"]).strip()[:30])
                     else:
                         hl = "A"
                 acc, soft = (r["accent"], r["soft"]) if (r.get("accent") and vi == 0) else PALETTE[(day.toordinal() + ri * 3 + vi) % len(PALETTE)]
@@ -975,20 +1108,20 @@ def run(site, day, force=False, dry=False, provider=None):
                 name = f"{day.isoformat()}-{num}"
                 tag = f"h{hl}-l{light}-s{SHOT_TAG[shot_k]}"
                 try:
-                    data, model = gen_photo(r, design, acc, keys, shot_k, light)
+                    data, model = gen_photo(r, design, acc, keys, shot_k, light, " ".join(str(v.get(x) or "") for x in ("title", "overlay_title", "overlay_hook")))
                     uri = prep_photo(data, Path(tmp) / f"{name}-photo.jpg")
                     photos[vi] = uri
                     if (ROOT / "content").is_dir() and not NO_SRC[0]:  # local runs keep the raw photo for video pins (tools/video_pins.py)
                         (ROOT / "content" / "creatives_src").mkdir(exist_ok=True)
                         shutil.copy(Path(tmp) / f"{name}-photo.jpg", ROOT / "content" / "creatives_src" / f"{name}.jpg")
-                    p2 = photos.get(1) if (design == "band-mid" and vi != 1) else None
+                    p2 = photos.get(1 if vi != 3 else 0) if (design in ("band-mid", "stack") and vi != 1) else None
                     shot(pin_html(design, uri, v, r, acc, soft, p2), site / "cp" / f"{name}.jpg", tmp)
                 except CodexLimit:
                     raise
                 except Exception as ex:
                     summary["failed"].append(f"{r['id']} {design}: {str(ex)[:160]}")
                     continue
-                taken.add(norm(v["title"]))
+                taken.add(norm(v["title"])); PLANNED_KEYS.add(tkey(v["title"]))
                 RECENT_ANGLES.append(angle(v["title"]))
                 items.append({"i": f"cp-{name}", "feed": r["feed"], "board": FEED_BOARDS[r["feed"]], "title": v["title"].strip(),
                               "description": v["description"].strip(), "alt": v.get("alt", "")[:200],
