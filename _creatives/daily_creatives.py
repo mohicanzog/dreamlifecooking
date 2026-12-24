@@ -59,6 +59,8 @@ DESIGNS = {
     # 23 Dec: modelled on last winter's best clickers: two photos, huge dish name on a clean card in the middle, small foot line
     "stack": "the finished dish centred in the frame, filling about 80% of the width, with calm space above and below it, "
              "so a horizontal strip through the middle still shows the whole dish; natural home-cooked styling.",
+    # 23 Dec: same look as "stack" at 1000x2000 (1:2). About half of the top-ranking vegan pins are this shape; "stack" stays 2:3 so the two sizes can be compared
+    "tall": "the finished dish centred in the frame, filling about 85% of the width, natural home-cooked styling, a little calm space around it.",
 }
 # Since 20 Dec the camera angle comes from SHOTS (a different shot per variant of the same recipe, so the 3-5 pins of a
 # recipe are never near-duplicates); DESIGNS then only sets the scene/backdrop. Variant 1 is always a reveal (inside/macro).
@@ -75,7 +77,7 @@ SHOT_TAG = {"hero": "H", "inside": "I", "macro": "M", "overhead": "O", "lifestyl
 LIGHT = {"B": " Light: bright, airy, high-key daylight from a large window at the side, pale stone, white marble or natural linen surface, "
               "warm whites, calm soft colours, one accent colour coming from the food itself; no dark wood, no bold coloured backdrop.",
          "W": " Light: warm, cozy natural light, rich appetising colour."}
-FRESH_DESIGNS = ("band-mid", "band", "overlay", "poster", "cover", "stack")  # the order matters for regexes (band-mid before band)
+FRESH_DESIGNS = ("band-mid", "band", "overlay", "poster", "cover", "stack", "tall")  # the order matters for regexes (band-mid before band)
 COLOUR_NAMES = {"#C2412D": "terracotta red", "#B23A62": "raspberry pink", "#1E6E74": "deep teal", "#4E6B2A": "olive green",
                 "#D9822B": "warm saffron orange", "#8C5A2B": "caramel brown", "#2B2620": "charcoal"}
 PHOTO_STYLE = (" Photorealistic editorial food photography, appetising, premium cookbook quality. The food is 100% vegan "
@@ -891,6 +893,20 @@ def pin_html(design, photo_uri, v, r, acc, soft, photo2_uri=None):
         css += tcss
         foot = tag or f"<div class='foot'>Full free recipe at {SITE}</div>"  # paid pins never say "free"
         body = f"<div class='p1'></div><div class='p2'></div><div class='card'><h1>{'<br>'.join(e(x) for x in lines)}</h1></div>{foot}"
+    elif design == "tall":  # 23 Dec: 1:2 pin, a full photo above and below, huge dish name on a card in the middle
+        px, lines = stack_lines((v.get("overlay_title") or v.get("overlay_short")).strip(), maxw=840, maxh=440, cap=190)
+        foot_c = acc if acc not in ("#2B2620", "#D9822B") else "#C2412D"
+        low = f"background:url('{photo2_uri}') center 40%/cover" if photo2_uri else f"background:url('{photo_uri}') center 34%/118% auto;transform:scaleX(-1)"
+        css = ("body{height:2000px}"
+               f".p1{{position:absolute;left:0;right:0;top:0;height:1000px;background:url('{photo_uri}') center 70%/cover}}"
+               f".p2{{position:absolute;left:0;right:0;top:1000px;height:1000px;{low}}}"
+               ".card{position:absolute;left:50%;top:1000px;transform:translate(-50%,-50%);background:#fff;border-radius:32px;padding:36px 56px 42px;text-align:center;z-index:2}"
+               f".card h1{{font:900 {px}px/.94 D;font-variation-settings:'opsz' 40;letter-spacing:-.02em;color:#1F1B17;white-space:nowrap}}"
+               f".foot{{position:absolute;left:50%;bottom:54px;transform:translateX(-50%);z-index:2;background:{foot_c};color:#fff;font:800 36px/1 D;padding:21px 38px;border-radius:99px;white-space:nowrap}}")
+        tcss, tag = paid_tag(r, "left:50%;bottom:54px;transform:translateX(-50%)")
+        css += tcss
+        foot = tag or f"<div class='foot'>Full free recipe at {SITE}</div>"
+        body = f"<div class='p1'></div><div class='p2'></div><div class='card'><h1>{'<br>'.join(e(x) for x in lines)}</h1></div>{foot}"
     elif design == "band":
         ts = fit(v["overlay_title"], [(14, 118), (20, 104), (26, 92), (32, 80), (40, 70)])
         css = (f".ph{{position:absolute;left:0;right:0;top:0;height:1010px;background:url('{photo_uri}') center/cover}}"
@@ -930,15 +946,15 @@ def pin_html(design, photo_uri, v, r, acc, soft, photo2_uri=None):
     return f"<!doctype html><html><head><meta charset='utf-8'><style>{base}{css}</style></head><body>{body}</body></html>"
 
 
-def shot(doc, out_jpg, tmp):
+def shot(doc, out_jpg, tmp, height=1500):
     from PIL import Image
     hp = Path(tmp) / (out_jpg.stem + ".html")
     hp.write_text(doc, encoding="utf-8")
     png = Path(tmp) / (out_jpg.stem + ".png")
     subprocess.run([chrome(), "--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars", "--allow-file-access-from-files",
-                    "--force-device-scale-factor=1", "--window-size=1000,1500", "--virtual-time-budget=8000",
+                    "--force-device-scale-factor=1", f"--window-size=1000,{height}", "--virtual-time-budget=8000",
                     f"--screenshot={png}", hp.as_uri()], check=True, capture_output=True, timeout=120)
-    Image.open(png).convert("RGB").crop((0, 0, 1000, 1500)).save(out_jpg, "JPEG", quality=86, optimize=True, progressive=True)
+    Image.open(png).convert("RGB").crop((0, 0, 1000, height)).save(out_jpg, "JPEG", quality=86, optimize=True, progressive=True)
 
 
 def prep_photo(data_or_path, dst, min_side=500):
@@ -1002,7 +1018,8 @@ def variant_plan(r, n, day, ri):
     """(design, shot, light, headline) for each of a recipe's n variants (20 Dec, competitor teardown).
     - shots are all different; variant 1 (2nd pin) is always the reveal: inside bite or macro
     - band-mid is in every recipe's set from 3 variants up (3rd A/B arm, headline C), never on variant 1
-    - recipe pages with 4+ variants: the 4th is a "stack" (dish name, headline A), so 1 fresh recipe pin in 4 tests that design
+    - recipe pages with 4+ variants (23 Dec, top-pin study): the 2nd is "tall" (1:2) and the 4th "stack" (2:3), both dish name only, so
+      3 of 4 fresh recipe pins use the two-photo look of the top-ranking pins and the two sizes are compared on the same recipe
     - light alternates bright/warm so ~half of new photos are bright (-lB)."""
     rng = random.Random(day.toordinal() * 31 + ri)
     first = rng.choice(["hero", "overhead"])
@@ -1013,13 +1030,13 @@ def variant_plan(r, n, day, ri):
     rng.shuffle(pool)
     designs = []
     for vi in range(n):
-        if r["kind"] == "blog" and n >= 4 and vi == 3:
-            designs.append("stack")
+        if r["kind"] == "blog" and n >= 4 and vi in (1, 3):
+            designs.append("tall" if vi == 1 else "stack")
         elif vi == 2 or (n == 2 and vi == 0 and (day.toordinal() + ri) % 3 == 0):
             designs.append("band-mid")
         else:
-            designs.append(pool[len([d for d in designs if d not in ("band-mid", "stack")]) % len(pool)])
-    heads = ["C" if d == "band-mid" else "A" if d == "stack" else None for d in designs]
+            designs.append(pool[len([d for d in designs if d not in ("band-mid", "stack", "tall")]) % len(pool)])
+    heads = ["C" if d == "band-mid" else "A" if d in ("stack", "tall") else None for d in designs]
     ab = (day.toordinal() + ri) % 2  # alternate who starts, so A and B get the same share over time
     k = 0
     for vi in range(n):
@@ -1114,8 +1131,8 @@ def run(site, day, force=False, dry=False, provider=None):
                     if (ROOT / "content").is_dir() and not NO_SRC[0]:  # local runs keep the raw photo for video pins (tools/video_pins.py)
                         (ROOT / "content" / "creatives_src").mkdir(exist_ok=True)
                         shutil.copy(Path(tmp) / f"{name}-photo.jpg", ROOT / "content" / "creatives_src" / f"{name}.jpg")
-                    p2 = photos.get(1 if vi != 3 else 0) if (design in ("band-mid", "stack") and vi != 1) else None
-                    shot(pin_html(design, uri, v, r, acc, soft, p2), site / "cp" / f"{name}.jpg", tmp)
+                    p2 = photos.get({1: 0, 2: 1, 3: 2}.get(vi, 1), photos.get(0) if vi else None) if design in ("band-mid", "stack", "tall") and vi else None
+                    shot(pin_html(design, uri, v, r, acc, soft, p2), site / "cp" / f"{name}.jpg", tmp, 2000 if design == "tall" else 1500)
                 except CodexLimit:
                     raise
                 except Exception as ex:
