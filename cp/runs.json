@@ -369,7 +369,7 @@
  },
  {
   "date": "2026-12-31T10:00:00Z",
-  "made_at": "2026-12-24T01:32:45Z",
+  "made_at": "2026-12-24T01:38:42Z",
   "made": 8,
   "failed": [],
   "models": [
@@ -378,8 +378,6 @@
   "copy": [
    "llm"
   ],
-  "notes": [
-   "blog:432: rejected 'Sticky Toffee Pudding with Medjool Dates – A Vegan': non-vegan word"
-  ]
+  "notes": []
  }
 ]
