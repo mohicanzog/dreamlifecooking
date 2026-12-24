@@ -366,5 +366,20 @@
    "blog:417: rejected 'Vegan Carrot Cake with Toffee Sauce (Dairy-Free, E': non-vegan word",
    "blog:417: rejected 'Vegan Toffee Carrot Cake – A Sticky Twist on Class': non-vegan word"
   ]
+ },
+ {
+  "date": "2026-12-31T10:00:00Z",
+  "made_at": "2026-12-24T01:32:45Z",
+  "made": 8,
+  "failed": [],
+  "models": [
+   "codex-gpt-image-2"
+  ],
+  "copy": [
+   "llm"
+  ],
+  "notes": [
+   "blog:432: rejected 'Sticky Toffee Pudding with Medjool Dates – A Vegan': non-vegan word"
+  ]
  }
 ]
