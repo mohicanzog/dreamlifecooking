@@ -420,5 +420,37 @@
    "llm"
   ],
   "notes": []
+ },
+ {
+  "date": "2027-01-04T10:00:00Z",
+  "made_at": "2026-12-29T01:05:46Z",
+  "made": 8,
+  "failed": [],
+  "models": [
+   "codex-gpt-image-2"
+  ],
+  "copy": [
+   "llm"
+  ],
+  "notes": [
+   "blog:236: rejected 'Chia Pudding (High-Protein)': duplicate title",
+   "blog:236: rejected 'Vanilla Chia Pudding (Meal Prep)': duplicate title",
+   "blog:236: rejected 'Chia Pudding (High-Protein)': duplicate title",
+   "blog:236: rejected 'Vanilla Chia Pudding (Vegan)': duplicate title",
+   "blog:236: rejected 'Chia Pudding (5-Minute Prep)': duplicate title"
+  ]
+ },
+ {
+  "date": "2027-01-05T10:00:00Z",
+  "made_at": "2026-12-29T01:11:37Z",
+  "made": 8,
+  "failed": [],
+  "models": [
+   "codex-gpt-image-2"
+  ],
+  "copy": [
+   "llm"
+  ],
+  "notes": []
  }
 ]
